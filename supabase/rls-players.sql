@@ -7,11 +7,13 @@
 -- a player change only their name, bio and photo, keep their password hash
 -- hidden, and leave creating accounts to the server. Safe to re-run.
 --
--- Assumes player_id holds the player's Supabase Auth user id, the value
--- auth.uid() returns. Both sides are compared as text, because today
--- player_id is a SERIAL integer and Postgres won't compare a uuid with an
--- integer. Until player_id holds those ids, no login matches any row, so
--- nobody can reach the table through the public API.
+-- Who the caller is: our players log in with our own username and password,
+-- not Supabase Auth, so auth.uid() (a uuid) has no link to player_id (an
+-- integer) on its own. player_auth_links links a Supabase Auth user to at
+-- most one player, and current_player_id() returns the player linked to
+-- auth.uid(); both come from supabase/rls-poker-seats.sql (JN), so run that
+-- first. Only the service role can create a link, and real players have none
+-- yet, so for now no login reaches any row.
 --
 -- The app's own routes use the service-role key, which bypasses RLS, so the
 -- app keeps working; those routes still check the player's session token.
@@ -27,19 +29,25 @@ DROP POLICY IF EXISTS "Players can create their own row" ON public.players;
 DROP POLICY IF EXISTS "Players can update their own row" ON public.players;
 DROP POLICY IF EXISTS "Players can delete their own row" ON public.players;
 
--- 2. READ: a logged-in player sees only their own row.
+-- 2. READ: a logged-in player sees only the row their auth.uid() is linked to.
 CREATE POLICY "Players can read their own row"
     ON public.players
     FOR SELECT
     TO authenticated
-    USING ( auth.uid()::text = player_id::text );
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
 
 -- 3. CREATE: a logged-in player may insert a row only with their own id.
 CREATE POLICY "Players can create their own row"
     ON public.players
     FOR INSERT
     TO authenticated
-    WITH CHECK ( auth.uid()::text = player_id::text );
+    WITH CHECK (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
 
 -- 4. UPDATE: a logged-in player may change only their own row (USING), and
 --    it must still be theirs afterwards (WITH CHECK).
@@ -47,15 +55,24 @@ CREATE POLICY "Players can update their own row"
     ON public.players
     FOR UPDATE
     TO authenticated
-    USING      ( auth.uid()::text = player_id::text )
-    WITH CHECK ( auth.uid()::text = player_id::text );
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    )
+    WITH CHECK (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
 
 -- 5. DELETE: a logged-in player may delete only their own row.
 CREATE POLICY "Players can delete their own row"
     ON public.players
     FOR DELETE
     TO authenticated
-    USING ( auth.uid()::text = player_id::text );
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
 
 -- 6. anon (not logged in): intentionally NO policy, so they see nothing.
 

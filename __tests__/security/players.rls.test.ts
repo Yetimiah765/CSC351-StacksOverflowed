@@ -3,13 +3,15 @@
  *
  * `players` holds every account's password hash, balance, name and birthday;
  * its owner column is player_id. The rules (supabase/rls-players.sql): a
- * logged-in player may read, create, change and delete only the row whose
- * player_id is their auth.uid(); a visitor gets nothing.
+ * logged-in player may read, create, change and delete only the row linked to
+ * their auth.uid() (player_auth_links, current_player_id()), and within it
+ * change only their name, bio and photo; a visitor gets nothing.
  *
  * Alice and Bob are both players the tests create, and Bob is also logged in
- * through Supabase Auth, so every attack is one player going after another's
- * row. Each test asserts the secure outcome, so it FAILS while the attack
- * works, and its message says what got through.
+ * through Supabase Auth with his login linked to his player, so every attack
+ * is one player going after another's row, or his own balance. Each attack
+ * asserts the secure outcome, so it FAILS while the attack works, and its
+ * message says what got through.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -41,11 +43,14 @@ describe(`RLS on ${TABLE} (${TARGET})`, () => {
   let bob: TestUser;
   let asBob: SupabaseClient;
   let aliceId: number;
+  let bobId: number;
 
-  async function aliceAsAdmin() {
-    const { data } = await admin.from(TABLE).select('balance, password_hash').eq('player_id', aliceId).maybeSingle();
+  async function playerAsAdmin(id: number) {
+    const { data } = await admin.from(TABLE).select('balance, password_hash').eq('player_id', id).maybeSingle();
     return data;
   }
+
+  const aliceAsAdmin = () => playerAsAdmin(aliceId);
 
   async function seedPlayer(firstName: string, passwordHash: string): Promise<number> {
     const { data, error } = await admin
@@ -69,14 +74,16 @@ describe(`RLS on ${TABLE} (${TARGET})`, () => {
     admin = adminClient();
 
     aliceId = await seedPlayer('Alice', ALICE_HASH);
-    await seedPlayer('Bob', BOB_HASH);
+    bobId = await seedPlayer('Bob', BOB_HASH);
 
     bob = await createAuthUser(admin, 'bob', runId);
+    const { error } = await admin.from('player_auth_links').insert({ auth_user_id: bob.id, player_id: bobId });
+    if (error) throw new Error(`Could not link Bob to his player: ${error.message}. Has supabase/rls-poker-seats.sql been run?`);
     asBob = await clientSignedInAs(bob);
   });
 
   afterAll(async () => {
-    // Deleting a player cascades to every row that references it.
+    // Deleting a player, or an auth user, cascades to every row that references it.
     if (admin) await admin.from(TABLE).delete().eq('bio', marker);
     if (bob) await admin.auth.admin.deleteUser(bob.id);
   });
@@ -103,10 +110,27 @@ describe(`RLS on ${TABLE} (${TARGET})`, () => {
     ).toBe(STARTING_BALANCE);
   });
 
+  it('Bob can still read his own row (the policies let owners in)', async () => {
+    const { data, error } = await asBob.from(TABLE).select('first_name, balance').eq('player_id', bobId);
+
+    expect(error, `Bob couldn't read his own row: ${error?.message}`).toBeNull();
+    expect(data).toEqual([{ first_name: 'Bob', balance: STARTING_BALANCE }]);
+  });
+
   it("Bob cannot read Alice's row", async () => {
-    const { data } = await asBob.from(TABLE).select('*').eq('player_id', aliceId);
+    // Only columns Bob may read in his own row, so it's the row rule that stops him.
+    const { data } = await asBob.from(TABLE).select('first_name, birthday, balance').eq('player_id', aliceId);
 
     expect(data ?? [], `LEAK: Bob read Alice's row in ${TABLE}: ${JSON.stringify(data?.[0])}`).toHaveLength(0);
+  });
+
+  it('Bob cannot raise his own balance', async () => {
+    await asBob.from(TABLE).update({ balance: 1_000_000 }).eq('player_id', bobId);
+
+    expect(
+      (await playerAsAdmin(bobId))?.balance,
+      `TAMPERING: Bob set his own balance to 1,000,000 coins without playing.`,
+    ).toBe(STARTING_BALANCE);
   });
 
   it("Bob cannot take over Alice's account by replacing her password hash", async () => {

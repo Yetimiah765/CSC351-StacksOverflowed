@@ -1337,14 +1337,7 @@ CREATE POLICY "Players can read their own row"
         AND player_id = (SELECT public.current_player_id())
     );
 
-CREATE POLICY "Players can create their own row"
-    ON public.players
-    FOR INSERT
-    TO authenticated
-    WITH CHECK (
-        (SELECT auth.uid()) IS NOT NULL
-        AND player_id = (SELECT public.current_player_id())
-    );
+-- No INSERT policy: accounts are created only by sign-up on the server.
 
 CREATE POLICY "Players can update their own row"
     ON public.players

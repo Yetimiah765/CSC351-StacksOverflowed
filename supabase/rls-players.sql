@@ -41,15 +41,9 @@ CREATE POLICY "Players can read their own row"
         AND player_id = (SELECT public.current_player_id())
     );
 
--- 3. CREATE: a logged-in player may insert a row only with their own id.
-CREATE POLICY "Players can create their own row"
-    ON public.players
-    FOR INSERT
-    TO authenticated
-    WITH CHECK (
-        (SELECT auth.uid()) IS NOT NULL
-        AND player_id = (SELECT public.current_player_id())
-    );
+-- 3. CREATE: no policy. Accounts are created only by sign-up on the server,
+--    which checks the age and names and hashes the password (step 7 revokes
+--    INSERT too). (The DROP above removes the policy an earlier version made.)
 
 -- 4. UPDATE: a logged-in player may change only their own row (USING), and
 --    it must still be theirs afterwards (WITH CHECK).
@@ -87,9 +81,7 @@ GRANT SELECT (player_id, first_name, last_name, birthday, balance, bio,
               profile_photo, account_status, created_at, username_changed_at)
     ON public.players TO authenticated;
 
---    Accounts are created only by sign-up on the server, which checks the
---    age and names and hashes the password, so the INSERT policy above
---    stays unused.
+--    Accounts are created only by sign-up on the server (no INSERT policy above).
 REVOKE INSERT ON public.players FROM anon, authenticated;
 
 --    Deleting accounts is the server's too (no DELETE policy above).

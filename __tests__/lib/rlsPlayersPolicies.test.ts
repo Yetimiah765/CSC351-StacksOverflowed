@@ -125,7 +125,7 @@ describe('RLS on players (supabase/rls-players.sql)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('turns RLS on, with policies only for what players may do, all for logged-in players', async () => {
+  it('turns RLS on, with one policy for each thing players may do and none for the rest', async () => {
     const { rows: rls } = await db.query<{ relrowsecurity: boolean }>(
       "SELECT relrowsecurity FROM pg_class WHERE relname = 'players'",
     );
@@ -134,8 +134,9 @@ describe('RLS on players (supabase/rls-players.sql)', () => {
     const { rows: policies } = await db.query<{ cmd: string; roles: string; qual: string | null; with_check: string | null }>(
       "SELECT cmd, roles::text, qual, with_check FROM pg_policies WHERE tablename = 'players' ORDER BY cmd",
     );
-    // No DELETE policy: the server deletes accounts, after the password check.
-    expect(policies.map((policy) => policy.cmd)).toEqual(['INSERT', 'SELECT', 'UPDATE']);
+    // Only reading and changing: the server creates accounts (sign-up) and
+    // deletes them (after the password check), so INSERT and DELETE have none.
+    expect(policies.map((policy) => policy.cmd)).toEqual(['SELECT', 'UPDATE']);
     expect(policies.every((policy) => policy.roles === '{authenticated}')).toBe(true);
     const update = policies.find((policy) => policy.cmd === 'UPDATE')!;
     for (const rule of [update.qual, update.with_check]) {

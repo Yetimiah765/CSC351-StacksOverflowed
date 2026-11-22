@@ -3,15 +3,18 @@
  *
  * `players` holds every account's password hash, balance, name and birthday;
  * its owner column is player_id. The rules (supabase/rls-players.sql): a
- * logged-in player may read, create, change and delete only the row linked to
- * their auth.uid() (player_auth_links, current_player_id()), and within it
- * change only their name, bio and photo; a visitor gets nothing.
+ * logged-in player may read and change only the row linked to their
+ * auth.uid() (player_auth_links, current_player_id()), and within it change
+ * only their name, bio and photo; a visitor gets nothing. Creating and
+ * deleting accounts are the server's alone; deleting needs the password and
+ * refuses while the player is seated at poker (SRS-106.2, SRS-106.10).
  *
  * Alice and Bob are both players the tests create, and Bob is also logged in
  * through Supabase Auth with his login linked to his player, so every attack
- * is one player going after another's row, or his own balance. Each attack
- * asserts the secure outcome, so it FAILS while the attack works, and its
- * message says what got through.
+ * is one player going after another's row, his own balance, or his own
+ * account without the server's checks. Each attack asserts the secure
+ * outcome, so it FAILS while the attack works, and its message says what got
+ * through.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -157,6 +160,16 @@ describe(`RLS on ${TABLE} (${TARGET})`, () => {
       forged ?? [],
       `FORGERY: Bob created a player account with 1,000,000 coins, skipping sign-up.`,
     ).toHaveLength(0);
+  });
+
+  it('Bob cannot delete his own account directly, skipping the password and poker checks', async () => {
+    await asBob.from(TABLE).delete().eq('player_id', bobId);
+
+    expect(
+      await playerAsAdmin(bobId),
+      `SKIPPED CHECKS: Bob deleted his own account straight through the database, without the password ` +
+        `check (SRS-106.2) or the poker-seat check (SRS-106.10) that DELETE /api/profile makes.`,
+    ).not.toBeNull();
   });
 
   // Runs last because, while the table is open, it really deletes Alice's row.

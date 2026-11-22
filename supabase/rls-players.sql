@@ -1,11 +1,13 @@
 -- =============================================================================
 -- RLS, JO, Secure the players table
 --
--- Each logged-in player may read, create, change and delete only their OWN
--- row, matched on the owner column player_id. Visitors who are not logged in
--- (anon) get nothing. Within their own row, column permissions (step 7) let
--- a player change only their name, bio and photo, keep their password hash
--- hidden, and leave creating accounts to the server. Safe to re-run.
+-- Each logged-in player may read and change only their OWN row, matched on
+-- the owner column player_id. Visitors who are not logged in (anon) get
+-- nothing. Within their own row, column permissions (step 7) let a player
+-- change only their name, bio and photo, and keep their password hash
+-- hidden. Creating and deleting accounts are left to the server: deleting
+-- one needs the player's password and refuses while they're seated at poker
+-- (SRS-106.2, SRS-106.10), which the database can't check. Safe to re-run.
 --
 -- Who the caller is: our players log in with our own username and password,
 -- not Supabase Auth, so auth.uid() (a uuid) has no link to player_id (an
@@ -64,15 +66,11 @@ CREATE POLICY "Players can update their own row"
         AND player_id = (SELECT public.current_player_id())
     );
 
--- 5. DELETE: a logged-in player may delete only their own row.
-CREATE POLICY "Players can delete their own row"
-    ON public.players
-    FOR DELETE
-    TO authenticated
-    USING (
-        (SELECT auth.uid()) IS NOT NULL
-        AND player_id = (SELECT public.current_player_id())
-    );
+-- 5. DELETE: no policy. Accounts are deleted only by the server's
+--    DELETE /api/profile, after it checks the player's password
+--    (SRS-106.2) and that they aren't seated at poker (SRS-106.10). A player
+--    deleting their own row here would skip both. (The DROP above removes
+--    the policy an earlier version of this script made.)
 
 -- 6. anon (not logged in): intentionally NO policy, so they see nothing.
 
@@ -93,3 +91,6 @@ GRANT SELECT (player_id, first_name, last_name, birthday, balance, bio,
 --    age and names and hashes the password, so the INSERT policy above
 --    stays unused.
 REVOKE INSERT ON public.players FROM anon, authenticated;
+
+--    Deleting accounts is the server's too (no DELETE policy above).
+REVOKE DELETE ON public.players FROM anon, authenticated;

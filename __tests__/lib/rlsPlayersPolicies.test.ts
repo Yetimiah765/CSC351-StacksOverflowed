@@ -125,7 +125,7 @@ describe('RLS on players (supabase/rls-players.sql)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('turns RLS on, with one policy per operation, all for logged-in players', async () => {
+  it('turns RLS on, with policies only for what players may do, all for logged-in players', async () => {
     const { rows: rls } = await db.query<{ relrowsecurity: boolean }>(
       "SELECT relrowsecurity FROM pg_class WHERE relname = 'players'",
     );
@@ -134,7 +134,8 @@ describe('RLS on players (supabase/rls-players.sql)', () => {
     const { rows: policies } = await db.query<{ cmd: string; roles: string; qual: string | null; with_check: string | null }>(
       "SELECT cmd, roles::text, qual, with_check FROM pg_policies WHERE tablename = 'players' ORDER BY cmd",
     );
-    expect(policies.map((policy) => policy.cmd)).toEqual(['DELETE', 'INSERT', 'SELECT', 'UPDATE']);
+    // No DELETE policy: the server deletes accounts, after the password check.
+    expect(policies.map((policy) => policy.cmd)).toEqual(['INSERT', 'SELECT', 'UPDATE']);
     expect(policies.every((policy) => policy.roles === '{authenticated}')).toBe(true);
     const update = policies.find((policy) => policy.cmd === 'UPDATE')!;
     for (const rule of [update.qual, update.with_check]) {
@@ -238,22 +239,22 @@ describe('RLS on players (supabase/rls-players.sql)', () => {
     });
   });
 
-  describe('DELETE', () => {
+  // Accounts are deleted only by the server's DELETE /api/profile, after it
+  // checks the player's password (SRS-106.2) and that they aren't seated at
+  // poker (SRS-106.10); deleting straight through the database would skip both.
+  describe('DELETE (accounts are deleted only by the server)', () => {
     it("a player cannot delete another player's row", async () => {
-      const { affectedRows } = await asUser(BOB, 'DELETE FROM players WHERE player_id = $1', [ALICE_ID]);
-      expect(affectedRows).toBe(0);
+      await expect(asUser(BOB, 'DELETE FROM players WHERE player_id = $1', [ALICE_ID])).rejects.toThrow(/permission denied/);
       expect(await rowAsAdmin(ALICE_ID)).toBeDefined();
     });
 
-    it('a player can delete their own row', async () => {
-      const { affectedRows } = await asUser(ALICE, 'DELETE FROM players WHERE player_id = $1', [ALICE_ID]);
-      expect(affectedRows).toBe(1);
-      expect(await rowAsAdmin(ALICE_ID)).toBeUndefined();
+    it('a player cannot delete their own row, skipping the password and poker checks', async () => {
+      await expect(asUser(ALICE, 'DELETE FROM players WHERE player_id = $1', [ALICE_ID])).rejects.toThrow(/permission denied/);
+      expect(await rowAsAdmin(ALICE_ID)).toBeDefined();
     });
 
     it('a visitor who is not logged in cannot delete any row', async () => {
-      const { affectedRows } = await asVisitor('DELETE FROM players');
-      expect(affectedRows).toBe(0);
+      await expect(asVisitor('DELETE FROM players')).rejects.toThrow(/permission denied/);
       expect(await rowAsAdmin(ALICE_ID)).toBeDefined();
     });
   });

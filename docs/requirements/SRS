@@ -1118,7 +1118,11 @@ flowchart LR
 
 *Traces to: UR-105*
 
-**SRS-105.7, JO, Session expiry.** A login shall last 3 hours. When it ends, the system shall refuse the session and log the player out in every open tab of the website, telling them that their login has expired and asking them to log in again.
+**SRS-105.7, JO, Session expiry.** A login shall last 3 hours, unless the player extends it (SRS-105.8). When it ends, the system shall refuse the session and log the player out in every open tab of the website, telling them that their login has expired and asking them to log in again.
+
+*Traces to: UR-105, UR-103*
+
+**SRS-105.8, JO, Login expiry warning.** Two minutes before a login ends (SRS-105.7), the system shall warn the player in every open tab of the website, showing how much time is left, and offer to keep them logged in. If the player chooses to stay logged in, the system shall start a new 3-hour login from that moment, in every open tab.
 
 *Traces to: UR-105, UR-103*
 

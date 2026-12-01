@@ -5,6 +5,10 @@
 export const SESSION_HOURS = 3;
 export const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
 
+// SRS-105.8: how long before the end every tab warns the player and offers to
+// keep them logged in (WCAG 2.2.1 asks for at least 20 seconds).
+export const SESSION_WARNING_MS = 2 * 60 * 1000;
+
 // localStorage: when this browser's login ends (an ISO time, from login).
 export const SESSION_EXPIRES_KEY = 'player_token_expires_at';
 // sessionStorage: set when a login has just expired, so the login form can say so.
@@ -17,10 +21,18 @@ export function sessionExpired(startedAt: string | number | Date, now: number = 
 }
 
 /** What a tab should do about its login now: nothing (no login, or no known
- * end), keep waiting, or sign the player out because it has ended. */
-export function sessionAction(token: string | null, expiresAt: string | null, now: number = Date.now()): 'none' | 'wait' | 'sign-out' {
+ * end), keep waiting, warn that it ends soon (SRS-105.8), or sign the player
+ * out because it has ended. */
+export function sessionAction(token: string | null, expiresAt: string | null, now: number = Date.now()): 'none' | 'wait' | 'warn' | 'sign-out' {
   if (!token || !expiresAt) return 'none';
   const ends = Date.parse(expiresAt);
   if (!Number.isFinite(ends)) return 'none';
-  return now >= ends ? 'sign-out' : 'wait';
+  if (now >= ends) return 'sign-out';
+  return ends - now <= SESSION_WARNING_MS ? 'warn' : 'wait';
+}
+
+/** The time left, as the warning shows it: 1:42, 0:05. */
+export function formatTimeLeft(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }

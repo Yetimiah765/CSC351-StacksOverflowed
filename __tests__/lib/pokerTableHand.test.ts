@@ -1150,6 +1150,31 @@ describe('PokerTable missed blinds (SRS-11)', () => {
   });
 });
 
+describe('PokerTable all-in run-out reveal (SRS-6.4)', () => {
+  it("reveals every in-hand player's hole cards when the board is run out, but never a folded hand", () => {
+    // Button 1, SB 2, BB 3, seat 4 under the gun.
+    const table = tableWith([1, 2, 3, 4], { 1: 200, 2: 200 });
+    table.startHand(
+      pick(0),
+      stackDeck([2, 3, 4, 1], { 1: 'Ah Ad', 2: 'Kh Kd', 3: 'Qh Qd', 4: '7c 2d' }, '3c 8s 9d 4h Jc')
+    );
+    play(table, [
+      [4, 'fold'],
+      [1, 'raise', 200], // all-in
+      [2, 'call'], // all-in
+      [3, 'call'],
+    ]);
+
+    // Only seat 3 can still act, so the rest of the board is run out (SRS-17.8)
+    // and every in-hand player's cards are shown with it.
+    const result = table.getState().lastHandResult;
+    expect(result).toMatchObject({ reason: 'showdown', ranOut: true });
+    const shown = Object.fromEntries((result?.shown ?? []).map((hand) => [hand.seatNumber, hand.cards]));
+    expect(shown).toEqual({ 1: ['Ah', 'Ad'], 2: ['Kh', 'Kd'], 3: ['Qh', 'Qd'] });
+    expect(shown[4]).toBeUndefined(); // folded (SRS-6.3)
+  });
+});
+
 describe('PokerTable public table state (SRS-1.7)', () => {
   it('holds everything SRS-1.7 lists, and never anyone\'s hole cards', () => {
     const table = tableWith([1, 2, 3, 4]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardHits, boardSlam, impactTime, showdownTimeline } from '../../app/poker/tableAnimations';
+import { boardHits, boardSlam, impactTime, showdownTimeline, type Slam } from '../../app/poker/tableAnimations';
 import { PokerTable } from '../../lib/pokerTable';
 
 // The timing behind the table's slam animations: what lands when, and which
@@ -40,7 +40,7 @@ describe('showdown timeline', () => {
     expect(timeline.winnerStart).toBeGreaterThan(impactTime(timeline.reveal(1, 1)));
   });
 
-  it('after an all-in, reveals the hands first and then runs out the rest of the board street by street', () => {
+  it('after an all-in, reveals the hands first and then runs out the rest of the board street by street (SRS-6.4)', () => {
     const timeline = showdownTimeline(showdown({ ranOut: true }), 0);
     const lastReveal = impactTime(timeline.reveal(1, 1));
     const flop = [0, 1, 2].map((index) => timeline.runout(index));
@@ -52,6 +52,14 @@ describe('showdown timeline', () => {
     expect(river && turn && river.delay).toBeGreaterThan(turn?.delay as number);
     expect(timeline.hits).toHaveLength(2 + 5);
     expect(timeline.winnerStart).toBeGreaterThan(impactTime(river as NonNullable<typeof river>));
+  });
+
+  it('reveals every hand before the turn and river when the all-in came on the flop (SRS-6.4)', () => {
+    const timeline = showdownTimeline(showdown({ ranOut: true, shown: [{ seatNumber: 1 }, { seatNumber: 2 }, { seatNumber: 4 }] }), 3);
+    const lastReveal = Math.max(...[0, 1, 2].map((hand) => impactTime(timeline.reveal(hand, 1))));
+
+    expect([0, 1, 2].map((index) => timeline.runout(index))).toEqual([null, null, null]); // the flop was already out
+    for (const index of [3, 4]) expect((timeline.runout(index) as Slam).delay).toBeGreaterThan(lastReveal);
   });
 
   it('only runs out the streets that were still to come', () => {

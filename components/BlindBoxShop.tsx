@@ -245,7 +245,7 @@ export default function BlindBoxShop() {
                         {reward.name}
                       </p>
                       {/* SRS-123.9: each item's chance. */}
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-400">
                         {reward.isHolographic ? (
                           <span className="bg-gradient-to-r from-pink-300 via-amber-200 to-cyan-300 bg-clip-text font-semibold text-transparent">Holographic</span>
       

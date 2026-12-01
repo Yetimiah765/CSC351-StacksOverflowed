@@ -15,6 +15,7 @@ npm run test:security # Row Level Security attack tests against the real Supabas
 npm run test:shuffle  # SRS-NFR-023: 1,000,000 poker shuffles, chi-square test at 0.01 (about 5 s)
 npm run test:latency [tableId] [samples]  # SRS-NFR-017: times table-state round trips against the running poker server
 npm run test:home-load [url] [runs]  # SRS-NFR-110: times the home page's first load on an emulated 25 Mbps connection (default http://localhost:3000/, 5 runs; measure a production build)
+npm run test:a11y [url]  # SRS-NFR-109: axe-core (WCAG 2.1 A + AA) on every page, failing on any critical or serious violation; signs up a throwaway account for the logged-in pages and deletes it (tell the team before running it against the shared database)
 ```
 
 ## Environment setup

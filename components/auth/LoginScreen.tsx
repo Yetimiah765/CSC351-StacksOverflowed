@@ -140,7 +140,7 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
             {accountNotFound ? (
               <>
                 {' '}
-                <AuthLink to={signUp} className="font-semibold text-emerald-300 hover:underline">
+                <AuthLink to={signUp} className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
                   Sign up
                 </AuthLink>{' '}
                 to create an account.
@@ -152,13 +152,13 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
         <div className="mt-12 flex flex-wrap justify-between gap-x-6 gap-y-2 text-base text-slate-300">
           <p>
             Need an account?{' '}
-            <AuthLink to={signUp} className="text-emerald-300 hover:underline">
+            <AuthLink to={signUp} className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
               Create one here
             </AuthLink>
           </p>
           {onTablet ? null : (
             <p>
-              Back to <AuthLink to={{ href: '/' }} className="text-emerald-300 hover:underline">home</AuthLink>
+              Back to <AuthLink to={{ href: '/' }} className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">home</AuthLink>
             </p>
           )}
         </div>

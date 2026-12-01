@@ -10,29 +10,12 @@
 // start` (the dev server compiles pages on request and is far slower). Needs
 // Google Chrome; set CHROME_PATH if it isn't in the usual place.
 
-import { spawn } from 'child_process';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { HOME_LOAD_LIMIT_MS, BROADBAND, judgeHomeLoad, networkConditions, type HomeLoadRun } from '../lib/homePageLoad';
+import { launchChrome, sleep } from './chrome';
 
 const url = process.argv[2] ?? 'http://localhost:3000/';
 const runs = Number(process.argv[3] ?? 5);
 const GIVE_UP_MS = 30_000;
-
-function chromePath(): string {
-  const candidates = [
-    process.env.CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-  ];
-  const found = candidates.find((path) => path && existsSync(path));
-  if (!found) throw new Error('Google Chrome was not found. Set CHROME_PATH to its program file.');
-  return found;
-}
 
 // Runs in the page before anything else: notes the largest paint, and the
 // first animation frame on which the casino floor's canvas is there and no
@@ -53,54 +36,9 @@ const PROBE = `
   requestAnimationFrame(check);
 `;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A Chrome DevTools connection: send a command, get its result. */
-async function connect(port: number) {
-  let pageSocket: string | undefined;
-  for (let i = 0; i < 100 && !pageSocket; i++) {
-    try {
-      const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-      pageSocket = targets.find((target) => target.type === 'page')?.webSocketDebuggerUrl;
-    } catch {
-      // Chrome is still starting.
-    }
-    if (!pageSocket) await sleep(100);
-  }
-  if (!pageSocket) throw new Error('Chrome did not start.');
-  const socket = new WebSocket(pageSocket);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  let nextId = 0;
-  const pending = new Map<number, (result: { result?: unknown; error?: { message: string } }) => void>();
-  socket.onmessage = (event) => {
-    const message = JSON.parse(String(event.data));
-    pending.get(message.id)?.(message);
-    pending.delete(message.id);
-  };
-  const send = (method: string, params: object = {}) =>
-    new Promise<Record<string, unknown>>((resolve, reject) => {
-      const id = ++nextId;
-      pending.set(id, (message) => (message.error ? reject(new Error(message.error.message)) : resolve((message.result ?? {}) as Record<string, unknown>)));
-      socket.send(JSON.stringify({ id, method, params }));
-    });
-  const evaluate = async <T>(expression: string): Promise<T> => {
-    const { result } = (await send('Runtime.evaluate', { expression, returnByValue: true })) as { result: { value: T } };
-    return result.value;
-  };
-  return { send, evaluate, close: () => socket.close() };
-}
-
 async function measureOnce(): Promise<HomeLoadRun> {
-  const profile = mkdtempSync(join(tmpdir(), 'home-load-'));
-  const port = 9300 + Math.floor(Math.random() * 600);
-  const chrome = spawn(chromePath(), ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore' });
+  const page = await launchChrome();
   try {
-    const page = await connect(port);
-    await page.send('Page.enable');
-    await page.send('Runtime.enable');
     await page.send('Network.enable');
     await page.send('Network.setCacheDisabled', { cacheDisabled: true });
     await page.send('Network.emulateNetworkConditions', networkConditions());
@@ -111,18 +49,14 @@ async function measureOnce(): Promise<HomeLoadRun> {
       if (await page.evaluate<boolean>('Boolean(window.__homeLoad && window.__homeLoad.casinoDrawn)').catch(() => false)) break;
       await sleep(100);
     }
-    const run = await page.evaluate<HomeLoadRun>(`(() => {
+    return await page.evaluate<HomeLoadRun>(`(() => {
       const paint = performance.getEntriesByName('first-contentful-paint')[0];
       const at = (ms) => (typeof ms === 'number' ? Math.round(ms) : null);
       const seen = window.__homeLoad || {};
       return { firstPaintMs: at(paint && paint.startTime), largestPaintMs: at(seen.largestPaint), casinoDrawnMs: at(seen.casinoDrawn) };
     })()`);
-    page.close();
-    return run;
   } finally {
-    chrome.kill();
-    await sleep(300);
-    rmSync(profile, { recursive: true, force: true });
+    await page.close();
   }
 }
 

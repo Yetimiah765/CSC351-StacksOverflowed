@@ -107,7 +107,7 @@ export default function RegisterScreen({ onRegistered, logIn, onTablet = false }
               required
               className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-5 text-lg text-slate-100 outline-none transition focus:border-emerald-400"
             />
-            <span className="mt-2 block text-sm text-slate-500">You must be at least 21 years old.</span>
+            <span className="mt-2 block text-sm text-slate-400">You must be at least 21 years old.</span>
           </label>
 
           <label className="block text-base text-slate-200 sm:col-span-6 lg:col-span-2">
@@ -173,13 +173,13 @@ export default function RegisterScreen({ onRegistered, logIn, onTablet = false }
         <div className="mt-12 flex flex-wrap justify-between gap-x-6 gap-y-2 text-base text-slate-300">
           <p>
             Already have an account?{' '}
-            <AuthLink to={logIn} className="text-emerald-300 hover:underline">
+            <AuthLink to={logIn} className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
               Sign in
             </AuthLink>
           </p>
           {onTablet ? null : (
             <p>
-              Back to <AuthLink to={{ href: '/' }} className="text-emerald-300 hover:underline">home</AuthLink>
+              Back to <AuthLink to={{ href: '/' }} className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200">home</AuthLink>
             </p>
           )}
         </div>

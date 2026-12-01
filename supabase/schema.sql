@@ -32,6 +32,8 @@ DROP TABLE IF EXISTS roulette_bets             CASCADE;
 DROP TABLE IF EXISTS roulette_spins            CASCADE;
 DROP TABLE IF EXISTS public_bet_entries        CASCADE;
 DROP TABLE IF EXISTS public_bets               CASCADE;
+DROP TABLE IF EXISTS parlay_legs               CASCADE;
+DROP TABLE IF EXISTS parlays                   CASCADE;
 DROP TABLE IF EXISTS wagers                    CASCADE;
 DROP TABLE IF EXISTS betting_options           CASCADE;
 DROP TABLE IF EXISTS betting_markets           CASCADE;
@@ -53,6 +55,7 @@ DROP TABLE IF EXISTS player_equipped_cosmetics CASCADE;
 DROP TABLE IF EXISTS player_cosmetics          CASCADE;
 DROP TABLE IF EXISTS cosmetics                 CASCADE;
 DROP TABLE IF EXISTS player_game_stats         CASCADE;
+DROP TABLE IF EXISTS login_attempts            CASCADE;
 DROP TABLE IF EXISTS player_sessions           CASCADE;
 DROP TABLE IF EXISTS usernames                 CASCADE;
 DROP TABLE IF EXISTS player_auth_links         CASCADE;
@@ -71,6 +74,8 @@ DROP FUNCTION IF EXISTS fn_poker_hand_started(VARCHAR, INTEGER, INTEGER, INTEGER
 DROP FUNCTION IF EXISTS fn_poker_hand_finished(VARCHAR, JSONB) CASCADE;
 DROP FUNCTION IF EXISTS fn_open_daily_login_box(INTEGER, INTEGER) CASCADE;
 DROP FUNCTION IF EXISTS fn_make_wish(INTEGER, INTEGER) CASCADE;
+DROP FUNCTION IF EXISTS fn_delete_account(INTEGER) CASCADE;
+DROP FUNCTION IF EXISTS fn_record_login(INTEGER, BOOLEAN, INTEGER, INTEGER) CASCADE;
 DROP FUNCTION IF EXISTS fn_change_username(INTEGER, VARCHAR) CASCADE;
 DROP FUNCTION IF EXISTS fn_players_grant_default_cosmetics() CASCADE;
 DROP FUNCTION IF EXISTS fn_buy_blind_box(INTEGER, INTEGER, INTEGER) CASCADE;
@@ -116,10 +121,12 @@ CREATE TABLE players (
     username_changed_at     TIMESTAMPTZ,
 
     -- SRS-101.2 / SRS-101.3: letters, spaces, apostrophes, hyphens only.
+    -- Letters include accented ones (José, García): the same ranges as
+    -- NAME_PATTERN in lib/auth.ts.
     CONSTRAINT chk_players_first_name
-        CHECK (first_name ~ '^[A-Za-z][A-Za-z'' -]*$'),
+        CHECK (first_name ~ '^[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u1E00-\u1EFF][A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u1E00-\u1EFF'' -]*$'),
     CONSTRAINT chk_players_last_name
-        CHECK (last_name ~ '^[A-Za-z][A-Za-z'' -]*$'),
+        CHECK (last_name ~ '^[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u1E00-\u1EFF][A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u1E00-\u1EFF'' -]*$'),
 
     -- SRS-102.1: at least 21 years old on the day the account was created.
     CONSTRAINT chk_players_minimum_age
@@ -297,6 +304,71 @@ CREATE TABLE player_sessions (
     token_hash      VARCHAR(255) NOT NULL UNIQUE,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Table: login_attempts
+-- Reviewed by: JO (James Ortiz)
+-- Supports: SRS-104.8
+-- Purpose: Counts each account's wrong passwords in a row and, after too
+-- many, when it may next be logged in to (fn_record_login). Only the server
+-- uses it (row level security on, no policies).
+CREATE TABLE login_attempts (
+    player_id       INTEGER      PRIMARY KEY
+                    REFERENCES players(player_id) ON DELETE CASCADE,
+    failures        SMALLINT     NOT NULL DEFAULT 0
+                    CHECK (failures >= 0),
+    locked_until    TIMESTAMPTZ
+);
+ALTER TABLE login_attempts ENABLE ROW LEVEL SECURITY;
+
+-- Records how a login attempt went (SRS-104.8), in one statement per
+-- attempt, so attempts arriving together can't both read the old count.
+--   * A correct password clears the count.
+--   * A wrong one adds to it. Reaching p_max_failures locks the account until
+--     p_lock_seconds from now and starts the count again.
+-- The route passes the limits (lib/auth.ts), checks locked_until before it
+-- checks a password, and never records an attempt made while locked.
+-- Returns {status: 'cleared'}, {status: 'failed', failures} or
+-- {status: 'locked', locked_until}.
+CREATE OR REPLACE FUNCTION fn_record_login(p_player_id INTEGER, p_success BOOLEAN, p_max_failures INTEGER, p_lock_seconds INTEGER)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_failures  INTEGER;
+    v_locked    TIMESTAMPTZ;
+BEGIN
+    IF p_success THEN
+        DELETE FROM login_attempts WHERE player_id = p_player_id;
+        RETURN jsonb_build_object('status', 'cleared');
+    END IF;
+
+    INSERT INTO login_attempts (player_id, failures)
+    VALUES (p_player_id, 1)
+    ON CONFLICT (player_id) DO UPDATE SET failures = login_attempts.failures + 1
+    RETURNING failures INTO v_failures;
+
+    IF v_failures >= p_max_failures THEN
+        v_locked := CURRENT_TIMESTAMP + make_interval(secs => p_lock_seconds);
+        UPDATE login_attempts
+           SET failures = 0, locked_until = v_locked
+         WHERE player_id = p_player_id;
+        RETURN jsonb_build_object('status', 'locked', 'locked_until', v_locked);
+    END IF;
+
+    RETURN jsonb_build_object('status', 'failed', 'failures', v_failures);
+END;
+$$;
+
+-- Only the server may call fn_record_login: the anon key is public.
+REVOKE EXECUTE ON FUNCTION fn_record_login(INTEGER, BOOLEAN, INTEGER, INTEGER) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_record_login(INTEGER, BOOLEAN, INTEGER, INTEGER) FROM anon, authenticated';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION fn_record_login(INTEGER, BOOLEAN, INTEGER, INTEGER) TO service_role';
+    END IF;
+END;
+$$;
 
 -- Table: player_game_stats
 -- Reviewed by: JO (James Ortiz)
@@ -1097,6 +1169,64 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
         EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_make_wish(INTEGER, INTEGER) FROM anon, authenticated';
         EXECUTE 'GRANT EXECUTE ON FUNCTION fn_make_wish(INTEGER, INTEGER) TO service_role';
+    END IF;
+END;
+$$;
+
+-- Deletes a player's account as one transaction (UR-106).
+--   * The player's row is locked first. fn_poker_join locks the same row
+--     before it seats anyone, so a player can't sit down at a table while
+--     their account is being deleted.
+--   * SRS-106.10: a player seated at a poker table (a poker_seats row) is
+--     refused, with the table they're at, and nothing is deleted: the poker
+--     server still has them at the table.
+--   * SRS-106.3: otherwise the player's row is deleted, and with it every
+--     row that refers to it (all ON DELETE CASCADE): their username,
+--     sessions, statistics, cosmetics and each game's rows.
+-- The route checks the player's password first (SRS-106.2). This function
+-- trusts the player id it's given, so only the server may call it.
+CREATE OR REPLACE FUNCTION fn_delete_account(p_player_id INTEGER)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_found      INTEGER;
+    v_table_key  VARCHAR(30);
+BEGIN
+    SELECT player_id
+      INTO v_found
+      FROM players
+     WHERE player_id = p_player_id
+       FOR UPDATE;
+
+    IF v_found IS NULL THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    SELECT t.table_key
+      INTO v_table_key
+      FROM poker_seats s
+      JOIN poker_tables t ON t.table_id = s.table_id
+     WHERE s.player_id = p_player_id
+     LIMIT 1;
+
+    IF FOUND THEN
+        RETURN jsonb_build_object('status', 'seated', 'table_key', v_table_key);
+    END IF;
+
+    DELETE FROM players WHERE player_id = p_player_id;
+    RETURN jsonb_build_object('status', 'deleted');
+END;
+$$;
+
+-- Only the server may call fn_delete_account, for the same reason as the
+-- other functions that act on a player: the anon key is public.
+REVOKE EXECUTE ON FUNCTION fn_delete_account(INTEGER) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_delete_account(INTEGER) FROM anon, authenticated';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION fn_delete_account(INTEGER) TO service_role';
     END IF;
 END;
 $$;
@@ -1964,6 +2094,22 @@ CREATE TABLE wagers (
                OR (result = 'Won'       AND payout > amount))
 );
 
+-- Row Level Security (migration 2026-11-19_wagers_rls.sql, which explains the
+-- rules; tested by npm run test:security). Bets are placed, cancelled and
+-- settled only by our server with the service-role key, which bypasses RLS,
+-- so nobody reaching the database with the public anon key, logged in to
+-- Supabase Auth or not, may read, add, change or delete a bet.
+ALTER TABLE wagers ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "wagers: no access from the public API"
+    ON wagers
+    AS RESTRICTIVE
+    FOR ALL
+    TO anon, authenticated
+    USING (false)
+    WITH CHECK (false);
+REVOKE ALL ON wagers FROM anon, authenticated;
+REVOKE ALL ON SEQUENCE wagers_wager_id_seq FROM anon, authenticated;
+
 -- Places a sports wager as one transaction (SRS-205.1 - SRS-205.3,
 -- SRS-NFR-4): takes the stake from the player's balance and records the
 -- wager with the odds the player saw. If any check fails, nothing changes.
@@ -2535,6 +2681,473 @@ BEGIN
         EXECUTE 'GRANT EXECUTE ON FUNCTION fn_join_showdown(INTEGER, INTEGER, INTEGER, BIGINT) TO service_role';
         EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_settle_showdown(INTEGER, INTEGER) FROM anon, authenticated';
         EXECUTE 'GRANT EXECUTE ON FUNCTION fn_settle_showdown(INTEGER, INTEGER) TO service_role';
+    END IF;
+END;
+$$;
+
+
+-- =============================================================================
+-- Parlays (SRS-219.1 - SRS-219.7; migration 2026-11-23_place_parlay.sql)
+-- =============================================================================
+
+-- Tables: parlays, parlay_legs
+-- Author: SP (Samuel Parker)
+-- Supports: SRS-219.1, SRS-219.2, SRS-219.3, SRS-219.5
+
+-- SRS-219.3: one row per parlay. result/payout/settled_at stay NULL while it
+-- is open; settling a parlay (SRS-219.4) and cancelling one (SRS-219.6) fill
+-- them in, with the same rules as wagers.
+CREATE TABLE IF NOT EXISTS parlays (
+    parlay_id           SERIAL       PRIMARY KEY,
+    player_id           INTEGER      NOT NULL REFERENCES players(player_id) ON DELETE CASCADE,
+    -- Whole coins, at least 1 (fn_place_parlay asks for at least 50).
+    amount              BIGINT       NOT NULL
+                        CHECK (amount > 0),
+    -- SRS-219.2: the exact product of the legs' odds when it was placed
+    -- (NUMERIC with no scale, so nothing is rounded off).
+    combined_odds       NUMERIC      NOT NULL
+                        CHECK (combined_odds > 1),
+    -- FLOOR(amount * combined_odds), frozen at placement.
+    potential_payout    BIGINT       NOT NULL,
+    placed_at           TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    result              VARCHAR(10)
+                        CONSTRAINT chk_parlays_result
+                        CHECK (result IN ('Won', 'Lost', 'Refunded', 'Cancelled')),
+    payout              BIGINT,
+    settled_at          TIMESTAMPTZ,
+    -- NULL until the player dismisses the results pop-up showing it.
+    result_seen_at      TIMESTAMPTZ,
+
+    CONSTRAINT chk_parlays_payout_above_stake
+        CHECK (potential_payout > amount),
+
+    CONSTRAINT chk_parlays_settlement_complete
+        CHECK ((result IS NULL AND payout IS NULL AND settled_at IS NULL)
+               OR (result IS NOT NULL AND payout IS NOT NULL AND settled_at IS NOT NULL)),
+
+    -- Lost pays 0; refunded and cancelled return the stake; a win pays more
+    -- than the stake (less than potential_payout if a leg was refunded).
+    CONSTRAINT chk_parlays_payout_matches_result
+        CHECK (result IS NULL
+               OR (result = 'Lost'      AND payout = 0)
+               OR (result = 'Refunded'  AND payout = amount)
+               OR (result = 'Cancelled' AND payout = amount)
+               OR (result = 'Won'       AND payout > amount AND payout <= potential_payout))
+);
+
+CREATE INDEX IF NOT EXISTS idx_parlays_player ON parlays (player_id, placed_at DESC);
+
+-- SRS-219.3: one row per pick. event_id is the pick's game, kept here so the
+-- database itself refuses two picks from one game (SRS-219.5).
+CREATE TABLE IF NOT EXISTS parlay_legs (
+    parlay_id           INTEGER      NOT NULL REFERENCES parlays(parlay_id) ON DELETE CASCADE,
+    -- SRS-219.1: 1 to 10, in the order the player picked them.
+    leg_number          SMALLINT     NOT NULL
+                        CHECK (leg_number BETWEEN 1 AND 10),
+    option_id           INTEGER      NOT NULL
+                        REFERENCES betting_options(option_id) ON DELETE RESTRICT,
+    event_id            INTEGER      NOT NULL
+                        REFERENCES sports_events(event_id) ON DELETE RESTRICT,
+    odds_at_placement   NUMERIC(7,3) NOT NULL
+                        CHECK (odds_at_placement > 1),
+    -- NULL until the leg's game is settled (SRS-219.4).
+    result              VARCHAR(10)
+                        CONSTRAINT chk_parlay_legs_result
+                        CHECK (result IN ('Won', 'Lost', 'Refunded')),
+
+    PRIMARY KEY (parlay_id, leg_number),
+    CONSTRAINT uq_parlay_legs_option UNIQUE (parlay_id, option_id),
+    CONSTRAINT uq_parlay_legs_event  UNIQUE (parlay_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_parlay_legs_option ON parlay_legs (option_id);
+
+-- Row Level Security, as for wagers: the app reaches these tables only with
+-- the service-role key, which bypasses RLS, so nothing changes for it. The
+-- anon key ships to every browser, so anon (and authenticated, which anyone
+-- can become by signing up to Supabase Auth with that key) get no rows, and
+-- no privileges either.
+ALTER TABLE parlays     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parlay_legs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "parlays: no access from the public API" ON parlays;
+DROP POLICY IF EXISTS "parlay_legs: no access from the public API" ON parlay_legs;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'CREATE POLICY "parlays: no access from the public API" ON parlays AS RESTRICTIVE FOR ALL TO anon, authenticated USING (false) WITH CHECK (false)';
+        EXECUTE 'CREATE POLICY "parlay_legs: no access from the public API" ON parlay_legs AS RESTRICTIVE FOR ALL TO anon, authenticated USING (false) WITH CHECK (false)';
+        EXECUTE 'REVOKE ALL ON parlays FROM anon, authenticated';
+        EXECUTE 'REVOKE ALL ON parlay_legs FROM anon, authenticated';
+        EXECUTE 'REVOKE ALL ON SEQUENCE parlays_parlay_id_seq FROM anon, authenticated';
+    END IF;
+END;
+$$;
+
+-- Places a parlay as one transaction (SRS-219.3): takes the stake from the
+-- player's balance and records the parlay and its legs with the odds the
+-- player saw. If any check fails, nothing changes. Every rule the bet slip
+-- shows is checked again here, since the slip can't be trusted and the odds
+-- or a game can change at any moment:
+--   * at least 50 coins, as for a single bet (MIN_WAGER);
+--   * SRS-219.1: 2 to 10 picks, each picked once;
+--   * the player's row is locked first, as fn_place_wager does, so bets
+--     from the same player run one at a time and can't overdraw;
+--   * every pick is on an open market of a game that hasn't started;
+--   * SRS-219.5: no two picks from the same game;
+--   * every pick's odds still equal the ones on the slip; if any moved, the
+--     player is shown the new odds (all of them at once) to confirm;
+--   * SRS-219.2: the payout is FLOOR(stake * the exact product of the odds),
+--     the same as parlayPayout() in lib/sports/parlays.ts, and must be more
+--     than the stake;
+--   * the stake can't exceed the balance.
+CREATE OR REPLACE FUNCTION fn_place_parlay(
+    p_player_id     INTEGER,
+    p_amount        BIGINT,
+    p_option_ids    INTEGER[],
+    p_expected_odds NUMERIC[]
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_account_status  VARCHAR(20);
+    v_balance         BIGINT;
+    v_count           INTEGER;
+    v_leg             RECORD;
+    v_event_ids       INTEGER[] := '{}';
+    v_odds            NUMERIC[] := '{}';
+    v_changes         JSONB := '[]'::JSONB;
+    v_combined        NUMERIC := 1;
+    v_payout          BIGINT;
+    v_parlay_id       INTEGER;
+    v_placed_at       TIMESTAMPTZ;
+BEGIN
+    IF p_amount IS NULL OR p_amount < 50 THEN
+        RETURN jsonb_build_object('status', 'invalid_amount');
+    END IF;
+
+    v_count := COALESCE(array_length(p_option_ids, 1), 0);
+    IF v_count < 2 OR v_count > 10
+       OR COALESCE(array_length(p_expected_odds, 1), 0) <> v_count
+       OR array_position(p_option_ids, NULL) IS NOT NULL
+       OR (SELECT COUNT(DISTINCT id) FROM unnest(p_option_ids) AS id) <> v_count THEN
+        RETURN jsonb_build_object('status', 'invalid_legs');
+    END IF;
+
+    SELECT account_status, balance
+      INTO v_account_status, v_balance
+      FROM players
+     WHERE player_id = p_player_id
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    IF v_account_status <> 'Active' THEN
+        RETURN jsonb_build_object('status', 'not_active');
+    END IF;
+
+    -- FOR SHARE keeps the sync from changing these odds until this commits.
+    -- (Locked here rather than below, where the left join would forbid it.)
+    PERFORM 1 FROM betting_options WHERE option_id = ANY (p_option_ids) FOR SHARE;
+
+    -- Each pick in order; a missing option comes back with no odds.
+    FOR v_leg IN
+        SELECT p.ord, p.option_id, p_expected_odds[p.ord] AS expected,
+               o.decimal_odds, m.is_open, e.event_id, e.status, e.start_time
+          FROM unnest(p_option_ids) WITH ORDINALITY AS p(option_id, ord)
+          LEFT JOIN betting_options o ON o.option_id = p.option_id
+          LEFT JOIN betting_markets m ON m.market_id = o.market_id
+          LEFT JOIN sports_events e   ON e.event_id = m.event_id
+         ORDER BY p.ord
+    LOOP
+        IF v_leg.decimal_odds IS NULL THEN
+            RETURN jsonb_build_object('status', 'option_not_found', 'option_id', v_leg.option_id);
+        END IF;
+
+        IF NOT v_leg.is_open OR v_leg.status <> 'Upcoming' OR v_leg.start_time <= CURRENT_TIMESTAMP THEN
+            RETURN jsonb_build_object('status', 'closed', 'option_id', v_leg.option_id);
+        END IF;
+
+        IF v_leg.event_id = ANY (v_event_ids) THEN
+            RETURN jsonb_build_object('status', 'same_game', 'option_id', v_leg.option_id);
+        END IF;
+        v_event_ids := v_event_ids || v_leg.event_id;
+
+        IF v_leg.expected IS NULL OR v_leg.decimal_odds <> v_leg.expected THEN
+            v_changes := v_changes || jsonb_build_object('option_id', v_leg.option_id,
+                                                         'current_odds', v_leg.decimal_odds);
+        END IF;
+
+        v_odds := v_odds || v_leg.decimal_odds;
+        v_combined := v_combined * v_leg.decimal_odds;
+    END LOOP;
+
+    IF jsonb_array_length(v_changes) > 0 THEN
+        RETURN jsonb_build_object('status', 'odds_changed', 'changes', v_changes);
+    END IF;
+
+    -- Same rounding as parlayPayout() in lib/sports/parlays.ts.
+    v_payout := FLOOR(p_amount * v_combined);
+    IF v_payout <= p_amount THEN
+        RETURN jsonb_build_object('status', 'no_profit');
+    END IF;
+
+    IF v_balance < p_amount THEN
+        RETURN jsonb_build_object('status', 'insufficient_balance', 'balance', v_balance);
+    END IF;
+
+    UPDATE players
+       SET balance = balance - p_amount
+     WHERE player_id = p_player_id
+    RETURNING balance INTO v_balance;
+
+    INSERT INTO parlays (player_id, amount, combined_odds, potential_payout)
+    VALUES (p_player_id, p_amount, v_combined, v_payout)
+    RETURNING parlay_id, placed_at INTO v_parlay_id, v_placed_at;
+
+    INSERT INTO parlay_legs (parlay_id, leg_number, option_id, event_id, odds_at_placement)
+    SELECT v_parlay_id, i, p_option_ids[i], v_event_ids[i], v_odds[i]
+      FROM generate_series(1, v_count) AS i;
+
+    RETURN jsonb_build_object('status', 'placed',
+                              'parlay_id', v_parlay_id,
+                              'amount', p_amount,
+                              'combined_odds', v_combined,
+                              'potential_payout', v_payout,
+                              'placed_at', v_placed_at,
+                              'balance', v_balance);
+END;
+$$;
+
+-- Only the server may call fn_place_parlay (the anon key is public).
+REVOKE EXECUTE ON FUNCTION fn_place_parlay(INTEGER, BIGINT, INTEGER[], NUMERIC[]) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_place_parlay(INTEGER, BIGINT, INTEGER[], NUMERIC[]) FROM anon, authenticated';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION fn_place_parlay(INTEGER, BIGINT, INTEGER[], NUMERIC[]) TO service_role';
+    END IF;
+END;
+$$;
+
+
+-- SRS-219.4 (migration 2026-11-24_settle_parlay.sql)
+-- Settles one open parlay as one transaction (SRS-219.4): records each leg's
+-- result and the parlay's, pays the player, and adds the outcome to their
+-- sports-betting stats (SRS-117, SRS-118), like fn_settle_wager. Each leg is
+-- graded by lib/sports/settle.ts (decideWager, the same rules as a single
+-- bet) and passed in leg order in p_leg_results, NULL for a leg whose game
+-- isn't decided yet. The parlay's result and payout are worked out here from
+-- the stored stake and odds, the same rules as decideParlay() in
+-- lib/sports/parlays.ts:
+--   * Lost as soon as any leg is lost (payout 0), even with games to play.
+--   * Otherwise it can only be settled once every leg is decided.
+--   * Refunded legs drop out; with no leg left the stake comes back
+--     (Refunded). Otherwise Won pays FLOOR(stake x the product of the won
+--     legs' odds), or the stake back (Refunded) if that rounds down to it.
+--   * The player's row is locked before the parlay's (the same order as
+--     fn_place_parlay), and a parlay that already has a result is left
+--     alone, so it is never paid twice.
+--   * SRS-117 / SRS-118: a win adds its profit (payout - stake) to
+--     money_won, a loss adds the stake to money_lost, a refund neither.
+CREATE OR REPLACE FUNCTION fn_settle_parlay(p_parlay_id INTEGER, p_leg_results VARCHAR[])
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_player_id  INTEGER;
+    v_amount     BIGINT;
+    v_existing   VARCHAR(10);
+    v_leg_count  INTEGER;
+    v_won_odds   NUMERIC := 1;
+    v_won_legs   INTEGER := 0;
+    v_result     VARCHAR(10);
+    v_payout     BIGINT;
+    v_leg        RECORD;
+BEGIN
+    SELECT player_id INTO v_player_id FROM parlays WHERE parlay_id = p_parlay_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    PERFORM 1 FROM players WHERE player_id = v_player_id FOR UPDATE;
+
+    SELECT amount, result
+      INTO v_amount, v_existing
+      FROM parlays
+     WHERE parlay_id = p_parlay_id
+       FOR UPDATE;
+
+    IF v_existing IS NOT NULL THEN
+        RETURN jsonb_build_object('status', 'already_settled', 'result', v_existing);
+    END IF;
+
+    SELECT COUNT(*) INTO v_leg_count FROM parlay_legs WHERE parlay_id = p_parlay_id;
+    IF COALESCE(array_length(p_leg_results, 1), 0) <> v_leg_count THEN
+        RAISE EXCEPTION 'Parlay % has % legs, but % results were given',
+            p_parlay_id, v_leg_count, COALESCE(array_length(p_leg_results, 1), 0);
+    END IF;
+
+    FOR v_leg IN
+        SELECT l.leg_number, l.odds_at_placement, p_leg_results[l.leg_number] AS result
+          FROM parlay_legs l
+         WHERE l.parlay_id = p_parlay_id
+         ORDER BY l.leg_number
+    LOOP
+        IF v_leg.result IS NOT NULL AND v_leg.result NOT IN ('Won', 'Lost', 'Refunded') THEN
+            RAISE EXCEPTION 'Invalid parlay leg result: %', v_leg.result;
+        END IF;
+        IF v_leg.result = 'Won' THEN
+            v_won_odds := v_won_odds * v_leg.odds_at_placement;
+            v_won_legs := v_won_legs + 1;
+        END IF;
+    END LOOP;
+
+    IF 'Lost' = ANY (p_leg_results) THEN
+        v_result := 'Lost';
+        v_payout := 0;
+    ELSIF array_position(p_leg_results, NULL) IS NOT NULL THEN
+        RETURN jsonb_build_object('status', 'undecided');
+    ELSIF v_won_legs = 0 THEN
+        v_result := 'Refunded';
+        v_payout := v_amount;
+    ELSE
+        v_payout := FLOOR(v_amount * v_won_odds);
+        IF v_payout > v_amount THEN
+            v_result := 'Won';
+        ELSE
+            v_result := 'Refunded';
+            v_payout := v_amount;
+        END IF;
+    END IF;
+
+    UPDATE parlay_legs
+       SET result = p_leg_results[leg_number]
+     WHERE parlay_id = p_parlay_id;
+
+    IF v_payout > 0 THEN
+        UPDATE players SET balance = balance + v_payout WHERE player_id = v_player_id;
+    END IF;
+
+    UPDATE parlays
+       SET result = v_result, payout = v_payout, settled_at = CURRENT_TIMESTAMP
+     WHERE parlay_id = p_parlay_id;
+
+    IF v_result <> 'Refunded' THEN
+        INSERT INTO player_game_stats (player_id, game_code, money_won, money_lost)
+        VALUES (v_player_id, 'sports_betting',
+                CASE WHEN v_result = 'Won'  THEN v_payout - v_amount ELSE 0 END,
+                CASE WHEN v_result = 'Lost' THEN v_amount ELSE 0 END)
+        ON CONFLICT (player_id, game_code) DO UPDATE
+           SET money_won  = player_game_stats.money_won  + EXCLUDED.money_won,
+               money_lost = player_game_stats.money_lost + EXCLUDED.money_lost;
+    END IF;
+
+    RETURN jsonb_build_object('status', 'settled',
+                              'parlay_id', p_parlay_id,
+                              'player_id', v_player_id,
+                              'result', v_result,
+                              'payout', v_payout);
+END;
+$$;
+
+-- Only the server may call fn_settle_parlay (the anon key is public).
+REVOKE EXECUTE ON FUNCTION fn_settle_parlay(INTEGER, VARCHAR[]) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_settle_parlay(INTEGER, VARCHAR[]) FROM anon, authenticated';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION fn_settle_parlay(INTEGER, VARCHAR[]) TO service_role';
+    END IF;
+END;
+$$;
+
+
+-- SRS-219.6 (migration 2026-11-24_cancel_parlay.sql)
+-- SRS-219.6: cancels a player's open parlay, the whole parlay with every one
+-- of its picks, and returns the whole stake, as one transaction. If any
+-- check fails, nothing changes. The same rules as fn_cancel_wager:
+--   * The player's row is locked first (the same order as fn_place_parlay
+--     and fn_settle_parlay), so a cancel can't interleave with a new bet or
+--     with the parlay being settled.
+--   * Only the player who placed the parlay can cancel it.
+--   * Only an open parlay (no result yet) can be cancelled, so it is never
+--     refunded twice or cancelled after it was settled.
+--   * Cancelling closes 1 hour before the EARLIEST of its games starts
+--     (CANCEL_CUTOFF_MS in lib/sports/wagers.ts).
+CREATE OR REPLACE FUNCTION fn_cancel_parlay(p_player_id INTEGER, p_parlay_id INTEGER)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_balance      BIGINT;
+    v_owner        INTEGER;
+    v_amount       BIGINT;
+    v_result       VARCHAR(10);
+    v_first_start  TIMESTAMPTZ;
+BEGIN
+    SELECT balance
+      INTO v_balance
+      FROM players
+     WHERE player_id = p_player_id
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    SELECT player_id, amount, result
+      INTO v_owner, v_amount, v_result
+      FROM parlays
+     WHERE parlay_id = p_parlay_id
+       FOR UPDATE;
+
+    -- Someone else's parlay looks the same as a missing one.
+    IF NOT FOUND OR v_owner <> p_player_id THEN
+        RETURN jsonb_build_object('status', 'parlay_not_found');
+    END IF;
+
+    IF v_result IS NOT NULL THEN
+        RETURN jsonb_build_object('status', 'already_settled', 'result', v_result);
+    END IF;
+
+    SELECT MIN(e.start_time)
+      INTO v_first_start
+      FROM parlay_legs l
+      JOIN sports_events e ON e.event_id = l.event_id
+     WHERE l.parlay_id = p_parlay_id;
+
+    IF v_first_start IS NULL OR CURRENT_TIMESTAMP >= v_first_start - INTERVAL '1 hour' THEN
+        RETURN jsonb_build_object('status', 'too_late');
+    END IF;
+
+    UPDATE players
+       SET balance = balance + v_amount
+     WHERE player_id = p_player_id
+    RETURNING balance INTO v_balance;
+
+    UPDATE parlays
+       SET result = 'Cancelled', payout = v_amount, settled_at = CURRENT_TIMESTAMP
+     WHERE parlay_id = p_parlay_id;
+
+    RETURN jsonb_build_object('status', 'cancelled',
+                              'parlay_id', p_parlay_id,
+                              'refund', v_amount,
+                              'balance', v_balance);
+END;
+$$;
+
+-- Only the server may call fn_cancel_parlay (the anon key is public).
+REVOKE EXECUTE ON FUNCTION fn_cancel_parlay(INTEGER, INTEGER) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        EXECUTE 'REVOKE EXECUTE ON FUNCTION fn_cancel_parlay(INTEGER, INTEGER) FROM anon, authenticated';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION fn_cancel_parlay(INTEGER, INTEGER) TO service_role';
     END IF;
 END;
 $$;

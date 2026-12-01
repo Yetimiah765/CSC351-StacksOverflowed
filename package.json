@@ -10,8 +10,8 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
-    "test:security": "vitest run --config vitest.security.config.ts",
     "realtime": "tsx server/pokerRealtimeServer.ts",
+    "test:security": "vitest run --config vitest.security.config.ts",
     "test:shuffle": "tsx scripts/shuffleUniformity.ts",
     "test:latency": "tsx scripts/pokerSyncLatency.ts",
     "sync:sports": "tsx scripts/syncSports.ts"

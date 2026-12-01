@@ -1,13 +1,24 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import BackToHome from '../../components/BackToHome';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EventListing, OptionSide, SportsEvent, SportsMarket, SportsOption } from '../../lib/sports/events';
 import { potentialPayout } from '../../lib/sports/payout';
 import { MIN_WAGER, canWinCoins, checkWagerAmount } from '../../lib/sports/wagers';
+import {
+  MAX_PARLAY_LEGS,
+  canParlayWinCoins,
+  legCountProblem,
+  parlayOdds,
+  parlayPayout,
+  removeLeg,
+  toggleLeg,
+} from '../../lib/sports/parlays';
 import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import type { MyBet, MyBets, WagerResult } from '../../lib/sports/myBets';
+import type { LegResult, MyParlay, MyParlays } from '../../lib/sports/myParlays';
 import type { MyShowdownEntry, MyShowdowns } from '../../lib/sports/showdown';
 import { LogoNotice, SPORT_ICONS, StatusBadge, TeamCrest, formatDateTime, startsIn } from '../../components/sports/shared';
 import { BetPlacedStamp, type PlacedBet } from '../../components/sports/BetPlacedStamp';
@@ -15,9 +26,18 @@ import { HighlightReel } from '../../components/sports/HighlightReel';
 import { SportsLeaderboard } from '../../components/sports/SportsLeaderboard';
 
 type Selection = { event: SportsEvent; market: SportsMarket; option: SportsOption };
+// SRS-219.1 / SRS-219.5: one outcome in a parlay, keyed by its option and its
+// game for the shared rules.
+type ParlayPick = Selection & { optionId: number; eventId: number };
+
+function toPick(selection: Selection): ParlayPick {
+  return { ...selection, optionId: selection.option.id, eventId: selection.event.id };
+}
+type SlipMode = 'single' | 'parlay';
 type SlipMessage = { kind: 'success' | 'error'; text: string } | null;
-// GET /api/sports/wagers: regular bets plus the player's Showdown entries.
-type BetsData = MyBets & { showdowns: MyShowdowns };
+// GET /api/sports/wagers: regular bets plus the player's Showdown entries;
+// GET /api/sports/parlays: their parlays (SRS-219.3).
+type BetsData = MyBets & { showdowns: MyShowdowns; parlays: MyParlays };
 
 // The sync job only refreshes the database a few times a day, so polling
 // our own API (free) once a minute is plenty.
@@ -106,11 +126,12 @@ function FilterSelect({
 
 function EventCard({
   event,
-  selectedOptionId,
+  selectedOptionIds,
   onSelect,
 }: {
   event: SportsEvent;
-  selectedOptionId: number | null;
+  // The single bet's pick, or every pick in the parlay (SRS-219.1).
+  selectedOptionIds: number[];
   onSelect: (selection: Selection) => void;
 }) {
   const hasDraw = event.markets.some((m) => m.options.some((o) => o.side === 'draw'));
@@ -186,7 +207,7 @@ function EventCard({
                   }
 
                   const open = canBet(event, market);
-                  const selected = option.id === selectedOptionId;
+                  const selected = selectedOptionIds.includes(option.id);
                   const caption = cellCaption(market, option);
                   return (
                     <td key={column.type}>
@@ -235,8 +256,300 @@ function SlipNotice({ message }: { message: SlipMessage }) {
   );
 }
 
+// SRS-219.1: switches the slip between a single bet and a parlay.
+function SlipModeSwitch({ mode, onChange }: { mode: SlipMode; onChange: (mode: SlipMode) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Bet type" className="mt-4 grid grid-cols-2 rounded-full border border-slate-800 bg-slate-950 p-1 text-sm">
+      {(
+        [
+          ['single', 'Single'],
+          ['parlay', 'Parlay'],
+        ] as const
+      ).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          role="radio"
+          aria-checked={mode === key}
+          onClick={() => onChange(key)}
+          className={`rounded-full px-3 py-1.5 font-semibold transition ${
+            mode === key ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// SRS-219.1: the slip in Parlay mode, listing the picks made so far.
+// SRS-219.2: once it has enough picks, its combined odds and the payout for
+// the amount entered. SRS-219.3: placing it, once the player confirms.
+function ParlaySlip({
+  legs,
+  modeSwitch,
+  balance,
+  token,
+  message,
+  onMessage,
+  onRemove,
+  onClear,
+  onBalance,
+  onOddsChanged,
+  onRefresh,
+  onPlaced,
+  onCelebrate,
+}: {
+  legs: ParlayPick[];
+  modeSwitch: React.ReactNode;
+  balance: number | null;
+  token: string | null;
+  message: SlipMessage;
+  onMessage: (message: SlipMessage) => void;
+  onRemove: (optionId: number) => void;
+  onClear: () => void;
+  onBalance: (balance: number) => void;
+  onOddsChanged: (changes: { optionId: number; currentOdds: number }[]) => void;
+  onRefresh: () => void;
+  onPlaced: () => void;
+  onCelebrate: (bet: PlacedBet) => void;
+}) {
+  const [amountText, setAmountText] = useState('');
+  const [stage, setStage] = useState<'edit' | 'confirm' | 'placing'>('edit');
+  const problem = legCountProblem(legs.length);
+  const odds = legs.map((leg) => leg.option.decimalOdds);
+  const combinedOdds = parlayOdds(odds);
+
+  // If a pick or its odds change while the player is confirming, make them
+  // look again.
+  const legsKey = legs.map((leg) => `${leg.optionId}@${leg.option.decimalOdds}`).join(',');
+  useEffect(() => {
+    setStage((current) => (current === 'confirm' ? 'edit' : current));
+  }, [legsKey]);
+
+  const check = checkWagerAmount(amountText);
+  const amount = check.ok ? check.amount : null;
+  const payout = amount !== null && !problem ? parlayPayout(amount, odds) : 0;
+
+  // The same rules as a single bet (SRS-206.1, SRS-206.3), shown early.
+  let amountError = '';
+  if (amountText && !check.ok) amountError = check.error;
+  else if (amount !== null && !canParlayWinCoins(amount, odds)) {
+    amountError = "This parlay can't win any coins at these odds. Try a larger amount.";
+  } else if (amount !== null && balance !== null && amount > balance) {
+    amountError = "You don't have enough coins for this parlay.";
+  }
+  const canPlace = amount !== null && !problem && !amountError;
+
+  function clearSuccess() {
+    if (message?.kind === 'success') onMessage(null);
+  }
+
+  async function placeParlay() {
+    if (!token || amount === null) return;
+    setStage('placing');
+    onMessage(null);
+    try {
+      const res = await fetch('/api/sports/parlays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ amount, legs: legs.map((leg) => ({ optionId: leg.optionId, odds: leg.option.decimalOdds })) }),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        onBalance(data.balance);
+        onPlaced();
+        onCelebrate({
+          amount,
+          label: `${legs.length}-pick parlay`,
+          odds: formatOdds(data.parlay.combinedOdds),
+          payout: Number(data.parlay.potentialPayout),
+        });
+        setAmountText('');
+        setStage('edit');
+        onClear();
+        return;
+      }
+      onMessage({ kind: 'error', text: data.error || 'Could not place your parlay.' });
+      if (typeof data.balance === 'number') onBalance(data.balance);
+      if (Array.isArray(data.changes)) onOddsChanged(data.changes);
+      // A game may have started or a line moved; reload what's open, which
+      // also takes closed picks out of the parlay.
+      if (res.status === 409 || res.status === 404) onRefresh();
+    } catch {
+      onMessage({ kind: 'error', text: 'Could not reach the server. Your coins were not taken. Please try again.' });
+    }
+    setStage('edit');
+  }
+
+  return (
+    <div className="rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl shadow-black/60 lg:border-slate-800">
+      <div className="flex items-center justify-between">
+        <p className="text-sm uppercase tracking-[0.25em] text-sky-300">Bet slip</p>
+        {legs.length > 0 ? (
+          <button type="button" onClick={onClear} className="text-sm text-slate-400 hover:text-slate-200">
+            Clear
+          </button>
+        ) : null}
+      </div>
+      {modeSwitch}
+
+      {legs.length === 0 ? (
+        <p className="mt-4 text-sm text-slate-400">
+          Pick 2 to {MAX_PARLAY_LEGS} outcomes from different games. Every pick has to win for the parlay to win.
+        </p>
+      ) : (
+        <ol className="mt-4 space-y-2" aria-label="Parlay picks">
+          {legs.map((leg, index) => (
+            <li key={leg.optionId} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-400">
+                    {index + 1}. {leg.event.awayTeam} @ {leg.event.homeTeam}
+                  </p>
+                  <p className="font-semibold">{leg.option.label}</p>
+                  <p className="text-xs text-slate-400">{leg.market.name}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="font-semibold tabular-nums text-sky-300">{formatOdds(leg.option.decimalOdds)}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(leg.optionId)}
+                    aria-label={`Remove ${leg.option.label} from the parlay`}
+                    className="rounded-full px-2 text-lg leading-none text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <SlipNotice message={message} />
+
+      {legs.length > 0 ? (
+        <p className={`mt-4 text-sm ${problem ? 'text-amber-300' : 'text-emerald-300'}`}>
+          {problem ??
+            (legs.length === MAX_PARLAY_LEGS
+              ? `${legs.length}-pick parlay. That's the most a parlay can have.`
+              : `${legs.length}-pick parlay. Every pick has to win for it to win.`)}
+        </p>
+      ) : null}
+
+      {legs.length > 0 && !problem ? (
+        <>
+          <label htmlFor="parlay-amount" className="mt-5 block text-sm text-slate-300">
+            Wager (coins, minimum {MIN_WAGER})
+          </label>
+          <input
+            id="parlay-amount"
+            inputMode="numeric"
+            value={amountText}
+            disabled={stage !== 'edit'}
+            onChange={(e) => {
+              setAmountText(e.target.value.trim());
+              clearSuccess();
+            }}
+            placeholder={String(MIN_WAGER)}
+            className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-lg tabular-nums text-slate-100 outline-none transition focus:border-sky-400 disabled:opacity-60"
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            {QUICK_AMOUNTS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={stage !== 'edit'}
+                onClick={() => {
+                  setAmountText(String(value));
+                  clearSuccess();
+                }}
+                className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300 hover:border-sky-400/70 disabled:opacity-60"
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          {amountError ? <p className="mt-2 text-sm text-red-300">{amountError}</p> : null}
+
+          <dl className="mt-5 space-y-2 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Combined odds</dt>
+              <dd className="font-semibold tabular-nums text-sky-300">{formatOdds(combinedOdds)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Potential payout</dt>
+              <dd className="font-semibold tabular-nums">{payout.toLocaleString()} coins</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Profit if it wins</dt>
+              <dd className="tabular-nums text-emerald-300">+{Math.max(payout - (amount ?? 0), 0).toLocaleString()}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs text-slate-500">
+            {formatOdds(odds[0])}
+            {odds.slice(1).map((o) => ` × ${formatOdds(o)}`).join('')} = {formatOdds(combinedOdds)}
+          </p>
+
+          {!token ? (
+            <Link
+              href="/login"
+              className="mt-5 block w-full rounded-xl bg-sky-400 px-6 py-3 text-center font-semibold text-slate-950 transition hover:bg-sky-300"
+            >
+              Log in to place bets
+            </Link>
+          ) : stage === 'edit' ? (
+            <button
+              type="button"
+              disabled={!canPlace}
+              onClick={() => setStage('confirm')}
+              className="mt-5 w-full rounded-xl bg-sky-400 px-6 py-3 font-semibold text-slate-950 transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Place parlay
+            </button>
+          ) : (
+            // SRS-219.3: placed only once the player confirms it.
+            <div className="mt-5 rounded-xl border border-sky-700/60 bg-sky-950/40 p-4">
+              <p className="text-sm text-slate-200">
+                Bet <span className="font-semibold">{amount?.toLocaleString()} coins</span> on this{' '}
+                <span className="font-semibold">{legs.length}-pick parlay</span> at{' '}
+                <span className="font-semibold">{formatOdds(combinedOdds)}</span>? Pays{' '}
+                <span className="font-semibold">{payout.toLocaleString()} coins</span> if every pick wins. The coins come
+                out of your balance now. You can cancel the whole parlay for a full refund until 1 hour before its first
+                game starts.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={placeParlay}
+                  disabled={stage === 'placing'}
+                  className="flex-1 rounded-xl bg-sky-400 px-4 py-2.5 font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-60"
+                >
+                  {stage === 'placing' ? 'Placing…' : 'Confirm parlay'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage('edit')}
+                  disabled={stage === 'placing'}
+                  className="rounded-xl border border-slate-700 px-4 py-2.5 text-slate-300 transition hover:border-slate-500 disabled:opacity-60"
+                >
+                  Back
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function BetSlip({
   selection,
+  modeSwitch,
   balance,
   token,
   message,
@@ -249,6 +562,7 @@ function BetSlip({
   onClear,
 }: {
   selection: Selection | null;
+  modeSwitch: React.ReactNode;
   balance: number | null;
   token: string | null;
   message: SlipMessage;
@@ -278,6 +592,7 @@ function BetSlip({
     return (
       <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
         <p className="text-sm uppercase tracking-[0.25em] text-sky-300">Bet slip</p>
+        {modeSwitch}
         <SlipNotice message={message} />
         <p className="mt-4 text-sm text-slate-400">Pick an outcome to see its rules and what you could win.</p>
       </div>
@@ -346,6 +661,7 @@ function BetSlip({
           Clear
         </button>
       </div>
+      {modeSwitch}
 
       <p className="mt-4 text-xs text-slate-400">
         {event.awayTeam} @ {event.homeTeam}
@@ -466,7 +782,7 @@ function BetSlip({
 
 // SRS-208.1 / SRS-211.1: Pending while open; once decided, the result and the
 // coins it paid back (or lost).
-function BetOutcome({ bet }: { bet: MyBet }) {
+function BetOutcome({ bet }: { bet: Pick<MyBet, 'decision' | 'result' | 'amount' | 'payout'> }) {
   if (bet.decision === 'Pending') {
     return (
       <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">Pending</span>
@@ -628,6 +944,162 @@ function BetCard({
   );
 }
 
+const LEG_RESULT_STYLES: Record<LegResult, string> = {
+  Won: 'text-emerald-300',
+  Lost: 'text-red-300',
+  Refunded: 'text-slate-300',
+};
+
+// SRS-219.3: a placed parlay in My bets, with every pick and its game.
+// SRS-219.4: once settled, each pick's result and what the parlay paid.
+// SRS-219.6: while open, Cancel until 1 hour before its first game.
+function ParlayCard({
+  parlay,
+  token,
+  onCancelled,
+}: {
+  parlay: MyParlay;
+  token: string | null;
+  onCancelled: (balance: number) => void;
+}) {
+  const [cancelStage, setCancelStage] = useState<'idle' | 'confirm' | 'cancelling'>('idle');
+  const [cancelError, setCancelError] = useState('');
+
+  // SRS-219.6: cancels the whole parlay, every pick, for the whole stake.
+  async function cancelParlay() {
+    if (!token) return;
+    setCancelStage('cancelling');
+    setCancelError('');
+    try {
+      const res = await fetch(`/api/sports/parlays/${parlay.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        onCancelled(data.balance);
+        return;
+      }
+      setCancelError(data.error || 'Could not cancel your parlay.');
+    } catch {
+      setCancelError('Could not reach the server. Your parlay is still active.');
+    }
+    setCancelStage('idle');
+  }
+
+  return (
+    <article className="rounded-2xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 to-slate-900 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span className="flex items-center gap-2">
+          <span className="rounded-md bg-sky-400/15 px-1.5 py-0.5 font-semibold text-sky-200">{parlay.legs.length}-pick parlay</span>
+          Placed {formatDateTime(parlay.placedAt)}
+        </span>
+        <BetOutcome bet={parlay} />
+      </div>
+
+      <ol className="mt-3 space-y-2" aria-label="Parlay picks">
+        {parlay.legs.map((leg) => {
+          const showScore = leg.event.status !== 'Upcoming' && leg.event.homeScore !== null && leg.event.awayScore !== null;
+          return (
+            <li key={leg.legNumber} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  {leg.event.awayTeam} @ {leg.event.homeTeam}
+                  {showScore ? (
+                    <span className="ml-2 tabular-nums text-slate-200">
+                      {leg.event.awayScore} – {leg.event.homeScore}
+                    </span>
+                  ) : (
+                    <span className="ml-2">{formatDateTime(leg.event.startTime)}</span>
+                  )}
+                </span>
+                <StatusBadge status={leg.event.status} />
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                <p className="font-semibold">
+                  {leg.selection} <span className="font-normal text-slate-400">· {leg.market}</span>
+                </p>
+                <p className="text-sm tabular-nums">
+                  <span className="text-sky-300">{formatOdds(leg.odds)}</span>
+                  {leg.result ? (
+                    <span className={`ml-2 ${LEG_RESULT_STYLES[leg.result]}`}>{leg.result}</span>
+                  ) : parlay.result === 'Lost' ? (
+                    // SRS-219.4: a parlay is lost as soon as one pick loses, so
+                    // picks whose games were still to play never needed grading.
+                    <span className="ml-2 text-slate-500">Not needed</span>
+                  ) : null}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+        <div>
+          <dt className="text-xs text-slate-500">Wager</dt>
+          <dd className="tabular-nums">{parlay.amount.toLocaleString()}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Combined odds</dt>
+          <dd className="tabular-nums">{formatOdds(parlay.combinedOdds)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">{parlay.decision === 'Pending' ? 'Pays if it wins' : 'Paid back'}</dt>
+          <dd className="tabular-nums">
+            {(parlay.decision === 'Pending' ? parlay.potentialPayout : parlay.payout ?? 0).toLocaleString()}
+          </dd>
+        </div>
+      </dl>
+
+      {parlay.decision === 'Pending' ? (
+        <div className="mt-3 border-t border-slate-800 pt-3 text-sm">
+          {!parlay.canCancel ? (
+            <p className="text-xs text-slate-500">Locked in: parlays can be cancelled until 1 hour before their first game.</p>
+          ) : cancelStage === 'idle' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">Can cancel until {formatDateTime(parlay.cancelUntil)}</p>
+              <button
+                type="button"
+                onClick={() => setCancelStage('confirm')}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition hover:border-red-700 hover:text-red-200"
+              >
+                Cancel parlay
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-slate-300">
+                Cancel this whole parlay, all {parlay.legs.length} picks? You&apos;ll get{' '}
+                <span className="font-semibold">{parlay.amount.toLocaleString()} coins</span> back.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={cancelParlay}
+                  disabled={cancelStage === 'cancelling'}
+                  className="rounded-lg bg-red-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-red-300 disabled:opacity-60"
+                >
+                  {cancelStage === 'cancelling' ? 'Cancelling…' : 'Yes, cancel it'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCancelStage('idle')}
+                  disabled={cancelStage === 'cancelling'}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition hover:border-slate-500 disabled:opacity-60"
+                >
+                  Keep it
+                </button>
+              </div>
+            </div>
+          )}
+          {cancelError ? <p className="mt-2 text-xs text-red-300">{cancelError}</p> : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 // A Showdown entry's result, from the player's side.
 function showdownResult(entry: MyShowdownEntry): 'Won' | 'Lost' | 'Refunded' | null {
   if (entry.outcome === 'Refunded') return 'Refunded';
@@ -705,9 +1177,21 @@ function MyBetsView({
   if (error) return <p className="rounded-xl border border-red-800 bg-red-950/60 p-4 text-sm text-red-200">{error}</p>;
   if (!bets) return <p className="text-slate-400">Loading your bets…</p>;
   const showdownEntries = [...bets.showdowns.open, ...bets.showdowns.settled];
+  const parlays = [...bets.parlays.open, ...bets.parlays.settled];
 
   return (
     <div className="space-y-10">
+      {parlays.length > 0 ? (
+        <section aria-label="Parlays">
+          <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-sky-300">Parlays ({parlays.length})</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {parlays.map((parlay) => (
+              <ParlayCard key={parlay.id} parlay={parlay} token={token} onCancelled={onCancelled} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {showdownEntries.length > 0 ? (
         <section aria-label="The Showdown">
           <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-amber-300">The Showdown ({showdownEntries.length})</h2>
@@ -794,6 +1278,18 @@ function fromShowdown(entry: MyShowdownEntry): ResultItem {
   };
 }
 
+function fromParlay(parlay: MyParlay): ResultItem {
+  return {
+    key: `p${parlay.id}`,
+    selection: `${parlay.legs.length}-pick parlay`,
+    market: `Parlay at ${formatOdds(parlay.combinedOdds)}`,
+    matchup: parlay.legs.map((leg) => leg.selection).join(' · '),
+    result: parlay.result === 'Won' || parlay.result === 'Lost' ? parlay.result : 'Refunded',
+    amount: parlay.amount,
+    payout: parlay.payout ?? 0,
+  };
+}
+
 // The coins a settled bet made or lost: profit for a win, the stake for a
 // loss, nothing for a refund.
 function netChange(item: ResultItem) {
@@ -802,8 +1298,8 @@ function netChange(item: ResultItem) {
   return 0;
 }
 
-// SRS-209.1, SRS-210.2, SRS-210.4, SRS-214.2: shows the results of wagers and
-// Showdown entries settled since the player last looked, once. Closing it
+// SRS-209.1, SRS-210.2, SRS-210.4, SRS-214.2, SRS-219.4: shows the results of
+// wagers, parlays and Showdown entries settled since the player last looked, once. Closing it
 // marks them seen on the server.
 function ResultsModal({ items, onClose }: { items: ResultItem[]; onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -896,12 +1392,16 @@ function ResultsModal({ items, onClose }: { items: ResultItem[]; onClose: () => 
 }
 
 export default function SportsBettingPage() {
+  const router = useRouter();
   const [listing, setListing] = useState<EventListing | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sport, setSport] = useState<string | null>(null);
   const [leagueId, setLeagueId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('current');
   const [selection, setSelection] = useState<Selection | null>(null);
+  // SRS-219.1: the slip builds either a single bet or a parlay.
+  const [slipMode, setSlipMode] = useState<SlipMode>('single');
+  const [parlayLegs, setParlayLegs] = useState<ParlayPick[]>([]);
   const [token, setToken] = useState<string | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [slipMessage, setSlipMessage] = useState<SlipMessage>(null);
@@ -933,10 +1433,16 @@ export default function SportsBettingPage() {
   const loadMyBets = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch('/api/sports/wagers', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+      const headers = { Authorization: `Bearer ${token}` };
+      const [res, parlaysRes] = await Promise.all([
+        fetch('/api/sports/wagers', { cache: 'no-store', headers }),
+        fetch('/api/sports/parlays', { cache: 'no-store', headers }),
+      ]);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load your bets.');
-      setMyBets(data as BetsData);
+      // The single bets still show if the parlays can't be loaded.
+      const parlays: MyParlays = parlaysRes.ok ? await parlaysRes.json() : { open: [], settled: [], unseen: [] };
+      setMyBets({ ...data, parlays } as BetsData);
       setBetsError('');
     } catch (error) {
       setBetsError(error instanceof Error ? error.message : 'Could not load your bets.');
@@ -946,14 +1452,24 @@ export default function SportsBettingPage() {
   const dismissResults = useCallback(() => {
     const ids = myBets?.unseen.map((bet) => bet.id) ?? [];
     const showdownEntryIds = myBets?.showdowns.unseen.map((entry) => entry.entryId) ?? [];
-    setMyBets((current) => (current ? { ...current, unseen: [], showdowns: { ...current.showdowns, unseen: [] } } : current));
+    const parlayIds = myBets?.parlays.unseen.map((parlay) => parlay.id) ?? [];
+    setMyBets((current) =>
+      current
+        ? {
+            ...current,
+            unseen: [],
+            showdowns: { ...current.showdowns, unseen: [] },
+            parlays: { ...current.parlays, unseen: [] },
+          }
+        : current,
+    );
     // Winnings were credited when the wager settled; make sure the nav bar shows them.
     notifyBalanceChanged();
-    if (token && ids.length + showdownEntryIds.length > 0) {
+    if (token && ids.length + showdownEntryIds.length + parlayIds.length > 0) {
       fetch('/api/sports/wagers/seen', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ids, showdownEntryIds }),
+        body: JSON.stringify({ ids, showdownEntryIds, parlayIds }),
       }).catch(() => {
         // If this fails the pop-up shows again next visit, which is harmless.
       });
@@ -968,20 +1484,34 @@ export default function SportsBettingPage() {
     return () => clearInterval(timer);
   }, [token, loadMyBets]);
 
+  // SRS-108.3: only logged-in players can bet, so a guest, or a player whose
+  // session has run out, is sent to log in, like the other games: the login
+  // page hands them to a check-in tablet and brings them back here once
+  // they've logged in (SRS-108.8).
   useEffect(() => {
     const stored = localStorage.getItem('player_token');
     setToken(stored);
-    if (!stored) return;
+    if (!stored) {
+      router.replace('/login');
+      return;
+    }
     // The nav bar shows the balance; the slip only needs it to warn about
     // wagers the player can't afford.
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${stored}` } })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (res.status === 401) {
+          localStorage.removeItem('player_token');
+          router.replace('/login');
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data) => {
         setBalance(data?.balance ?? null);
         setPlayerId(data?.playerId ?? null);
       })
       .catch(() => setBalance(null));
-  }, []);
+  }, [router]);
 
   // Keep the slip in sync with refreshed odds, and drop it if the market closed.
   useEffect(() => {
@@ -995,12 +1525,62 @@ export default function SportsBettingPage() {
     } else if (option !== selection.option) setSelection({ event, market, option });
   }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The same for each parlay pick: refreshed odds, and closed games dropped.
+  useEffect(() => {
+    if (!listing || parlayLegs.length === 0) return;
+    let dropped = 0;
+    const next: ParlayPick[] = [];
+    for (const leg of parlayLegs) {
+      const event = listing.events.find((e) => e.id === leg.event.id);
+      const market = event?.markets.find((m) => m.id === leg.market.id);
+      const option = market?.options.find((o) => o.id === leg.optionId);
+      if (!event || !market || !option || !canBet(event, market)) dropped += 1;
+      else next.push(toPick({ event, market, option }));
+    }
+    setParlayLegs(next);
+    if (dropped > 0) {
+      setSlipMessage({
+        kind: 'error',
+        text: `Betting closed on ${dropped === 1 ? 'one of your picks' : `${dropped} of your picks`}, so ${dropped === 1 ? 'it was' : 'they were'} taken out of the parlay.`,
+      });
+    }
+  }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // SRS-219.1: in Parlay mode an odds button adds the pick, or takes it out
+  // again; in Single mode it picks the one outcome to bet on. SRS-219.5: a
+  // second pick from a game already in the parlay is refused, with the reason.
+  function pickOutcome(next: Selection) {
+    if (slipMode === 'single') {
+      setSelection(next);
+      setSlipMessage(null);
+      return;
+    }
+    const change = toggleLeg(parlayLegs, toPick(next));
+    setParlayLegs(change.legs);
+    setSlipMessage(change.ok ? null : { kind: 'error', text: change.error });
+  }
+
+  function changeSlipMode(mode: SlipMode) {
+    if (mode === slipMode) return;
+    // Starting a parlay carries the single pick over as its first pick.
+    if (mode === 'parlay' && parlayLegs.length === 0 && selection) {
+      setParlayLegs([toPick(selection)]);
+    }
+    setSlipMode(mode);
+    setSlipMessage(null);
+  }
+
+  const slipOpen = slipMode === 'single' ? selection !== null : parlayLegs.length > 0;
+  const selectedOptionIds =
+    slipMode === 'single' ? (selection ? [selection.option.id] : []) : parlayLegs.map((leg) => leg.optionId);
+  const modeSwitch = <SlipModeSwitch mode={slipMode} onChange={changeSlipMode} />;
+
   const visibleLeagues = useMemo(
     () => (listing?.leagues ?? []).filter((l) => !sport || l.sport === sport),
     [listing, sport],
   );
 
-  const openCount = myBets ? myBets.open.length + myBets.showdowns.open.length : 0;
+  const openCount = myBets ? myBets.open.length + myBets.showdowns.open.length + myBets.parlays.open.length : 0;
 
   const inLeague = useMemo(
     () => (listing?.events ?? []).filter((e) => (!sport || e.sport === sport) && (!leagueId || e.leagueId === leagueId)),
@@ -1023,7 +1603,7 @@ export default function SportsBettingPage() {
 
   return (
     <main
-      className={`min-h-page bg-slate-950 bg-[radial-gradient(ellipse_80%_40%_at_50%_-10%,rgba(56,189,248,0.14),transparent)] px-4 py-6 text-slate-100 sm:px-6 ${selection && view === 'games' ? 'pb-[28rem] lg:pb-10' : ''}`}
+      className={`min-h-page bg-slate-950 bg-[radial-gradient(ellipse_80%_40%_at_50%_-10%,rgba(56,189,248,0.14),transparent)] px-4 py-6 text-slate-100 sm:px-6 ${slipOpen && view === 'games' ? 'pb-[28rem] lg:pb-10' : ''}`}
     >
       <div className="mx-auto w-full max-w-5xl">
         <BackToHome className="mb-4" />
@@ -1179,11 +1759,8 @@ export default function SportsBettingPage() {
                     <EventCard
                       key={event.id}
                       event={event}
-                      selectedOptionId={selection?.option.id ?? null}
-                      onSelect={(next) => {
-                        setSelection(next);
-                        setSlipMessage(null);
-                      }}
+                      selectedOptionIds={selectedOptionIds}
+                      onSelect={pickOutcome}
                     />
                   ))}
                 </div>
@@ -1193,31 +1770,66 @@ export default function SportsBettingPage() {
 
           <aside
             aria-label="Bet slip"
-            className={`${selection ? 'fixed inset-x-0 bottom-0 z-20 max-h-[75vh] overflow-y-auto px-3 pb-3' : 'hidden'} lg:sticky lg:top-20 lg:block lg:max-h-none lg:overflow-visible lg:p-0`}
+            className={`${slipOpen ? 'fixed inset-x-0 bottom-0 z-20 max-h-[75vh] overflow-y-auto px-3 pb-3' : 'hidden'} lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-3xl lg:p-0`}
           >
-            <BetSlip
-              selection={selection}
-              balance={balance}
-              token={token}
-              message={slipMessage}
-              onMessage={setSlipMessage}
-              onBalance={(next) => {
-                setBalance(next);
-                notifyBalanceChanged();
-              }}
-              onOddsChanged={(odds) =>
-                setSelection((current) =>
-                  current ? { ...current, option: { ...current.option, decimalOdds: odds } } : current,
-                )
-              }
-              onRefresh={loadEvents}
-              onPlaced={loadMyBets}
-              onCelebrate={setPlacedBet}
-              onClear={() => {
-                setSelection(null);
-                setSlipMessage(null);
-              }}
-            />
+            {slipMode === 'parlay' ? (
+              <ParlaySlip
+                legs={parlayLegs}
+                modeSwitch={modeSwitch}
+                balance={balance}
+                token={token}
+                message={slipMessage}
+                onMessage={setSlipMessage}
+                onBalance={(next) => {
+                  setBalance(next);
+                  notifyBalanceChanged();
+                }}
+                onOddsChanged={(changes) =>
+                  setParlayLegs((current) =>
+                    current.map((leg) => {
+                      const change = changes.find((c) => c.optionId === leg.optionId);
+                      return change ? { ...leg, option: { ...leg.option, decimalOdds: change.currentOdds } } : leg;
+                    }),
+                  )
+                }
+                onRefresh={loadEvents}
+                onPlaced={loadMyBets}
+                onCelebrate={setPlacedBet}
+                onRemove={(optionId) => {
+                  setParlayLegs((current) => removeLeg(current, optionId));
+                  setSlipMessage(null);
+                }}
+                onClear={() => {
+                  setParlayLegs([]);
+                  setSlipMessage(null);
+                }}
+              />
+            ) : (
+              <BetSlip
+                selection={selection}
+                modeSwitch={modeSwitch}
+                balance={balance}
+                token={token}
+                message={slipMessage}
+                onMessage={setSlipMessage}
+                onBalance={(next) => {
+                  setBalance(next);
+                  notifyBalanceChanged();
+                }}
+                onOddsChanged={(odds) =>
+                  setSelection((current) =>
+                    current ? { ...current, option: { ...current.option, decimalOdds: odds } } : current,
+                  )
+                }
+                onRefresh={loadEvents}
+                onPlaced={loadMyBets}
+                onCelebrate={setPlacedBet}
+                onClear={() => {
+                  setSelection(null);
+                  setSlipMessage(null);
+                }}
+              />
+            )}
           </aside>
         </div>
       </div>
@@ -1226,8 +1838,15 @@ export default function SportsBettingPage() {
 
       {placedBet ? <BetPlacedStamp bet={placedBet} onDone={clearPlacedBet} /> : null}
 
-      {myBets && myBets.unseen.length + myBets.showdowns.unseen.length > 0 ? (
-        <ResultsModal items={[...myBets.showdowns.unseen.map(fromShowdown), ...myBets.unseen.map(fromWager)]} onClose={dismissResults} />
+      {myBets && myBets.unseen.length + myBets.showdowns.unseen.length + myBets.parlays.unseen.length > 0 ? (
+        <ResultsModal
+          items={[
+            ...myBets.showdowns.unseen.map(fromShowdown),
+            ...myBets.parlays.unseen.map(fromParlay),
+            ...myBets.unseen.map(fromWager),
+          ]}
+          onClose={dismissResults}
+        />
       ) : null}
     </main>
   );

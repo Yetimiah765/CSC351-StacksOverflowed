@@ -1,8 +1,9 @@
 import { getSupabaseClient } from '../../../lib/supabase';
-import { getPlayerIdForToken, isValidName, isValidUsername, NAME_MAX_LENGTH } from '../../../lib/auth';
-import { photoToDataUrl } from '../../../lib/playerDisplay';
+import { checkName, getPlayerIdForToken, isValidUsername, verifyPassword } from '../../../lib/auth';
+import { profilePhotoDataUrl } from '../../../lib/playerDisplay';
 import { BIO_MAX_WORDS, countBioWords } from '../../../lib/bio';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { serverError } from '../../../lib/serverError';
 
 function getToken(request: Request): string | null {
   const auth = request.headers.get('Authorization');
@@ -41,7 +42,8 @@ async function loadProfile(supabase: SupabaseClient, playerId: number, withPhoto
       username: usernameRow?.username ?? null,
       bio: row.bio,
       balance: row.balance,
-      profilePhotoDataUrl: photoToDataUrl(row.profile_photo ?? null),
+      // A 256px copy, not the photo itself, so the reply fits Vercel's limit.
+      profilePhotoDataUrl: await profilePhotoDataUrl(row.profile_photo ?? null),
     },
     error: null,
   };
@@ -60,16 +62,6 @@ async function requirePlayerId(request: Request, supabase: SupabaseClient) {
   }
 
   return { playerId, errorResponse: null };
-}
-
-// SRS-112.3: an edited name follows the registration rules (SRS-101.2,
-// SRS-101.3) and must fit its column. Returns the trimmed name or an error.
-function checkName(value: unknown, label: string): { name: string; error: null } | { error: string } {
-  if (typeof value !== 'string' || !value.trim()) return { error: `${label} is required.` };
-  const name = value.trim();
-  if (name.length > NAME_MAX_LENGTH) return { error: `${label} must be ${NAME_MAX_LENGTH} characters or fewer.` };
-  if (!isValidName(name)) return { error: 'Names may only contain letters, spaces, apostrophes, and hyphens.' };
-  return { name, error: null };
 }
 
 // "in 5 hours" / "in 12 minutes", for the username cooldown message.
@@ -97,7 +89,7 @@ async function changeUsername(supabase: SupabaseClient, playerId: number, value:
     p_player_id: playerId,
     p_username: username,
   });
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return serverError('profile: change username', error, 'Could not change your username. Please try again.');
 
   const result = data as { status: string; next_change_at?: string };
   switch (result.status) {
@@ -115,7 +107,7 @@ async function changeUsername(supabase: SupabaseClient, playerId: number, value:
         { status: 429 }
       );
     case 'not_active':
-      return Response.json({ error: 'This account is pending deletion.' }, { status: 403 });
+      return Response.json({ error: "This account isn't active." }, { status: 403 });
     case 'not_found':
       return Response.json({ error: 'Player not found.' }, { status: 404 });
     default:
@@ -135,7 +127,7 @@ export async function GET(request: Request) {
 
   const withPhoto = new URL(request.url).searchParams.get('photo') !== 'none';
   const { profile, error } = await loadProfile(supabase, playerId!, withPhoto);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return serverError('profile: load', error, 'Could not load your profile. Please try again.');
 
   return Response.json({ profile }, { status: 200 });
 }
@@ -172,6 +164,7 @@ export async function PATCH(request: Request) {
     changes.bio = trimmedBio || null;
   }
 
+  // SRS-112.3: an edited name follows the same rules as at registration.
   if (firstName !== undefined) {
     const checked = checkName(firstName, 'First name');
     if (checked.error !== null) return Response.json({ error: checked.error }, { status: 400 });
@@ -195,11 +188,69 @@ export async function PATCH(request: Request) {
 
   if (Object.keys(changes).length > 0) {
     const { error: updateError } = await supabase.from('players').update(changes).eq('player_id', playerId!);
-    if (updateError) return Response.json({ error: updateError.message }, { status: 400 });
+    if (updateError) return serverError('profile: save', updateError, 'Could not save your changes. Please try again.', 400);
   }
 
   const { profile, error } = await loadProfile(supabase, playerId!);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return serverError('profile: load after save', error, 'Your changes were saved, but the profile could not be reloaded. Please refresh.');
 
   return Response.json({ profile }, { status: 200 });
+}
+
+// SRS-106.3: deleting an account deletes everything tied to it. Every table
+// that refers to players does so ON DELETE CASCADE (checked by
+// __tests__/lib/accountDeletion.test.ts), so deleting the player's row (in
+// fn_delete_account) also deletes their username, sessions, balance,
+// statistics, cosmetics and every game's rows. Only the logged-in player's
+// own account, found from their session token, is ever deleted; nothing in
+// the request can name another.
+export async function DELETE(request: Request) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+
+  const { playerId, errorResponse } = await requirePlayerId(request, supabase);
+  if (errorResponse) return errorResponse;
+
+  // SRS-106.2: the player's current password, checked against the stored
+  // hash (SRS-104.6) before anything is deleted. A wrong one is a 403, not
+  // 401, so the page doesn't take it for an expired session.
+  const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
+  const password = body?.password;
+  if (typeof password !== 'string' || !password) {
+    return Response.json({ error: 'Enter your password to delete your account.' }, { status: 400 });
+  }
+  const { data: player, error: lookupError } = await supabase
+    .from('players')
+    .select('password_hash')
+    .eq('player_id', playerId!)
+    .maybeSingle();
+  if (lookupError) return Response.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 });
+  if (!player) return Response.json({ error: 'No account was found.' }, { status: 404 });
+  if (!(await verifyPassword(password, player.password_hash))) {
+    return Response.json({ error: 'Incorrect password.' }, { status: 403 });
+  }
+
+  // fn_delete_account deletes the row in one transaction, unless the player
+  // is seated at a poker table (SRS-106.10): then nothing is deleted and they
+  // are told to leave the table first, with the table to go to.
+  const { data, error } = await supabase.rpc('fn_delete_account', { p_player_id: playerId });
+  if (error) return Response.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 });
+
+  const result = data as { status: string; table_key?: string };
+  switch (result.status) {
+    case 'deleted':
+      return Response.json({ deleted: true }, { status: 200 });
+    case 'seated':
+      return Response.json(
+        {
+          error: "You're seated at a poker table. Leave the table first, then delete your account.",
+          tableKey: result.table_key ?? null,
+        },
+        { status: 409 }
+      );
+    case 'not_found':
+      return Response.json({ error: 'No account was found.' }, { status: 404 });
+    default:
+      return Response.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 });
+  }
 }

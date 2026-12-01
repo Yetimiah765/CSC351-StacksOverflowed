@@ -49,7 +49,11 @@ const tables = {
   usernames: makeTableMock(),
   players: makeTableMock(),
   player_sessions: makeTableMock(),
+  login_attempts: makeTableMock(),
 };
+
+// fn_record_login: counts wrong passwords and locks after 5 (SRS-104.8).
+const rpc = vi.fn();
 
 vi.mock('../../lib/supabase', () => ({
   getSupabaseClient: vi.fn(() => ({
@@ -60,6 +64,7 @@ vi.mock('../../lib/supabase', () => ({
 import { getSupabaseClient } from '../../lib/supabase';
 import { POST as registerPost } from '../../app/api/auth/register/route';
 import { POST as loginPost } from '../../app/api/auth/login/route';
+import { hashPassword, verifyPassword } from '../../lib/auth';
 
 function resetTable(table: ReturnType<typeof makeTableMock>) {
   table.select.mockClear();
@@ -119,10 +124,14 @@ describe('Auth API routes', () => {
   beforeEach(() => {
     vi.mocked(getSupabaseClient).mockReturnValue({
       from: vi.fn((table: keyof typeof tables) => tables[table]),
+      rpc,
     } as never);
     resetTable(tables.usernames);
     resetTable(tables.players);
     resetTable(tables.player_sessions);
+    resetTable(tables.login_attempts);
+    rpc.mockReset();
+    rpc.mockResolvedValue({ data: { status: 'failed', failures: 1 }, error: null });
   });
 
   describe('register', () => {
@@ -187,7 +196,7 @@ describe('Auth API routes', () => {
       expect(row.password_hash).not.toBe(validRegistration.password);
       expect(JSON.stringify(row)).not.toContain(validRegistration.password);
       expect(JSON.stringify(tables.usernames.insert.mock.calls)).not.toContain(validRegistration.password);
-      expect(await bcrypt.compare(validRegistration.password, row.password_hash as string)).toBe(true);
+      expect(await verifyPassword(validRegistration.password, row.password_hash as string)).toBe(true);
     });
 
     it('hashes with salted bcrypt at cost 10 or more and never logs the password (SRS-NFR-101)', async () => {
@@ -198,7 +207,8 @@ describe('Auth API routes', () => {
       await registerPost(registerRequest(validRegistration));
       const firstHash = insertedPlayer().password_hash as string;
 
-      const [, cost] = firstHash.match(/^\$2[aby]\$(\d{2})\$/) ?? [];
+      // bcrypt of the password's SHA-256 (see lib/auth.ts), after a 'sha256$' marker.
+      const [, cost] = firstHash.match(/^sha256\$\$2[aby]\$(\d{2})\$/) ?? [];
       expect(Number(cost)).toBeGreaterThanOrEqual(10);
 
       // Salted: the same password hashes differently for a second account.
@@ -284,9 +294,58 @@ describe('Auth API routes', () => {
       );
     });
 
+    it('accepts accented letters in names, as in José García (SRS-101.2)', async () => {
+      for (const [firstName, lastName] of [['José', 'García'], ['Zoë', 'Nguyễn'], ['Łukasz', "O'Brien-Müller"]]) {
+        resetTable(tables.players);
+        acceptRegistration();
+        const response = await registerPost(registerRequest({ ...validRegistration, firstName, lastName }));
+        expect(response.status, `${firstName} ${lastName}`).toBe(201);
+        expect(insertedPlayer()).toEqual(expect.objectContaining({ first_name: firstName, last_name: lastName }));
+      }
+    });
+
+    it('stores an accent typed as a separate mark as the one accented letter (SRS-101.2)', async () => {
+      acceptRegistration();
+
+      // "Jose" + a combining acute accent, as some keyboards type it.
+      const response = await registerPost(registerRequest({ ...validRegistration, firstName: 'Jose\u0301' }));
+
+      expect(response.status).toBe(201);
+      expect(insertedPlayer().first_name).toBe('Jos\u00E9');
+    });
+
     it('rejects a name containing digits (SRS-101.3)', async () => {
       const response = await registerPost(registerRequest({ ...validRegistration, firstName: 'New1' }));
       expect(response.status).toBe(400);
+    });
+
+    it('stores names trimmed, as the profile editor does (SRS-112.3)', async () => {
+      acceptRegistration();
+
+      const response = await registerPost(registerRequest({ ...validRegistration, firstName: 'Tester ', lastName: '  Quality' }));
+
+      expect(response.status).toBe(201);
+      expect(insertedPlayer()).toEqual(expect.objectContaining({ first_name: 'Tester', last_name: 'Quality' }));
+    });
+
+    it('refuses a name too long for its column with a message, creating nothing (SRS-112.3, SRS-104.3)', async () => {
+      acceptRegistration();
+      const response = await registerPost(registerRequest({ ...validRegistration, firstName: 'A'.repeat(51) }));
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'First name must be 50 characters or fewer.' });
+      expect(tables.players.insert).not.toHaveBeenCalled();
+
+      const fits = await registerPost(registerRequest({ ...validRegistration, lastName: 'B'.repeat(50) }));
+      expect(fits.status).toBe(201);
+    });
+
+    it('treats a name of only spaces as missing (SRS-101.1)', async () => {
+      const response = await registerPost(registerRequest({ ...validRegistration, lastName: '   ' }));
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Last name is required.' });
+      expect(tables.players.insert).not.toHaveBeenCalled();
     });
 
     it('rejects a username outside 6-10 alphanumeric characters (SRS-101.4/101.5)', async () => {
@@ -326,6 +385,33 @@ describe('Auth API routes', () => {
       expect(await response.json()).toEqual({ error: 'You must be at least 21 years old to register.' });
     });
 
+    it("shows the age message, not the database's error, if the database refuses the age (SRS-102.1)", async () => {
+      tables.players.singleResult = {
+        data: null,
+        error: { code: '23514', message: 'new row for relation "players" violates check constraint "chk_players_minimum_age"' },
+      };
+
+      const response = await registerPost(registerRequest(validRegistration));
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'You must be at least 21 years old to register.' });
+      expect(tables.usernames.insert).not.toHaveBeenCalled();
+    });
+
+    it("doesn't send a database error's details to the browser (SRS-NFR-111)", async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      tables.usernames.maybeSingleResult = { data: null, error: { message: 'relation "usernames" does not exist', code: '42P01' } };
+
+      const response = await registerPost(registerRequest(validRegistration));
+      const text = await response.text();
+
+      expect(response.status).toBe(500);
+      expect(JSON.parse(text)).toEqual({ error: 'Could not create your account. Please try again.' });
+      expect(text).not.toMatch(/relation|42P01|usernames/);
+      expect(log).toHaveBeenCalled();
+      log.mockRestore();
+    });
+
     it('rolls back the player row when the username insert loses a race', async () => {
       tables.usernames.maybeSingleResult = { data: null, error: null };
       tables.players.singleResult = {
@@ -342,7 +428,6 @@ describe('Auth API routes', () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({
         error: 'That username is already taken or reserved.',
-        code: '23505',
       });
       expect(tables.players.delete).toHaveBeenCalled();
       expect(tables.players.eq).toHaveBeenCalledWith('player_id', 7);
@@ -395,6 +480,65 @@ describe('Auth API routes', () => {
       });
     });
 
+    it('starts a 3-hour session and says when it ends (SRS-105.7)', async () => {
+      await seedPlayer();
+      const before = Date.now();
+
+      const response = await loginPost(loginRequest({ username: 'gooduser1', password }));
+      const body = await response.json();
+
+      const [row] = tables.player_sessions.upsert.mock.calls[0] as [{ created_at: string }];
+      const started = Date.parse(row.created_at);
+      // The start is written even when the player already had a session row.
+      expect(started).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(body.expiresAt) - started).toBe(3 * 60 * 60 * 1000);
+    });
+
+    it('locks the account on the fifth wrong password in a row, saying for how long (SRS-104.8)', async () => {
+      await seedPlayer();
+      rpc.mockResolvedValue({ data: { status: 'locked', locked_until: '2026-11-22T12:15:00Z' }, error: null });
+
+      const response = await loginPost(loginRequest({ username: 'gooduser1', password: 'wrongpass1' }));
+
+      expect(response.status).toBe(429);
+      expect(await response.json()).toEqual({
+        error: "Incorrect password. That's 5 wrong passwords in a row, so this account is locked for 15 minutes.",
+        lockedUntil: '2026-11-22T12:15:00Z',
+      });
+      expect(tables.player_sessions.upsert).not.toHaveBeenCalled();
+    });
+
+    it('refuses even the right password while the account is locked, saying when to try again (SRS-104.8)', async () => {
+      await seedPlayer();
+      const lockedUntil = new Date(Date.now() + 11.5 * 60 * 1000).toISOString();
+      tables.login_attempts.maybeSingleResult = { data: { locked_until: lockedUntil }, error: null };
+
+      const response = await loginPost(loginRequest({ username: 'gooduser1', password }));
+
+      expect(response.status).toBe(429);
+      expect(await response.json()).toEqual({ error: 'Too many wrong passwords. Try again in 12 minutes.', lockedUntil });
+      // Not checked or counted while locked, and no session.
+      expect(rpc).not.toHaveBeenCalled();
+      expect(tables.player_sessions.upsert).not.toHaveBeenCalled();
+    });
+
+    it('counts each attempt, and a correct login clears the count (SRS-104.8)', async () => {
+      await seedPlayer();
+
+      expect((await loginPost(loginRequest({ username: 'gooduser1', password: 'wrongpass1' }))).status).toBe(401);
+      expect(rpc).toHaveBeenLastCalledWith('fn_record_login', { p_player_id: 1, p_success: false, p_max_failures: 5, p_lock_seconds: 900 });
+
+      expect((await loginPost(loginRequest({ username: 'gooduser1', password }))).status).toBe(200);
+      expect(rpc).toHaveBeenLastCalledWith('fn_record_login', { p_player_id: 1, p_success: true, p_max_failures: 5, p_lock_seconds: 900 });
+    });
+
+    it('lets the player in again once the lock has passed (SRS-104.8)', async () => {
+      await seedPlayer();
+      tables.login_attempts.maybeSingleResult = { data: { locked_until: new Date(Date.now() - 1000).toISOString() }, error: null };
+
+      expect((await loginPost(loginRequest({ username: 'gooduser1', password }))).status).toBe(200);
+    });
+
     it('replaces any existing session on login (SRS-103.5)', async () => {
       await seedPlayer();
 
@@ -436,6 +580,20 @@ describe('Auth API routes', () => {
       expect((await response.json()).player.username).toBe('gooduser1');
     });
 
+    it('opens an account only for its exact username, never one with wildcards in it (SRS-104.2)', async () => {
+      await seedPlayer();
+
+      // % and _ are SQL pattern characters and * is PostgREST's, so each of
+      // these would match gooduser1 if it reached the lookup.
+      for (const attempt of ['gooduser1%', 'gooduser_', 'goodu*', '%', 'gooduser1 ']) {
+        const response = await loginPost(loginRequest({ username: attempt, password }));
+        expect(response.status, attempt).toBe(404);
+        expect(await response.json()).toEqual({ error: 'No account was found with that username.', accountNotFound: true });
+      }
+      expect(tables.usernames.ilike).not.toHaveBeenCalled();
+      expect(tables.player_sessions.upsert).not.toHaveBeenCalled();
+    });
+
     it('treats capitals in the password as different characters (SRS-101.9)', async () => {
       await seedPlayer({ password: 'Secret123' });
 
@@ -445,6 +603,53 @@ describe('Auth API routes', () => {
       }
       const response = await loginPost(loginRequest({ username: 'gooduser1', password: 'Secret123' }));
       expect(response.status).toBe(200);
+    });
+
+    it('checks every character of a password longer than 72, which bcrypt alone cuts off (SRS-104.4)', async () => {
+      // 72 letters and digits, then X: 73 characters, as in bug #1003.
+      const prefix = 'Ab1'.repeat(24);
+      await seedPlayer();
+      tables.players.maybeSingleResult = {
+        data: { ...(tables.players.maybeSingleResult.data as object), password_hash: await hashPassword(prefix + 'X') },
+        error: null,
+      };
+
+      for (const attempt of [prefix + 'Y', prefix, prefix + 'X ', prefix + 'XX']) {
+        const response = await loginPost(loginRequest({ username: 'gooduser1', password: attempt }));
+        expect(response.status, `${attempt.length} characters`).toBe(401);
+      }
+      const response = await loginPost(loginRequest({ username: 'gooduser1', password: prefix + 'X' }));
+      expect(response.status).toBe(200);
+    });
+
+    it("still logs in with a hash made before passwords were pre-hashed, but only for passwords it covered in full", async () => {
+      // seedPlayer() stores plain bcrypt of the password, as every account
+      // made before this change has.
+      await seedPlayer();
+      expect((await loginPost(loginRequest({ username: 'gooduser1', password }))).status).toBe(200);
+
+      // An old hash of a 73-character password covers only its first 72, so
+      // it can't tell the real password from one with a different end.
+      const prefix = 'Ab1'.repeat(24);
+      await seedPlayer({ password: prefix + 'X' });
+      for (const attempt of [prefix + 'Y', prefix, prefix + 'X']) {
+        const response = await loginPost(loginRequest({ username: 'gooduser1', password: attempt }));
+        expect(response.status, `${attempt.length} characters`).toBe(401);
+      }
+    });
+
+    it("doesn't send a database error's details to the browser when login fails (SRS-NFR-111)", async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await seedPlayer();
+      tables.player_sessions.defaultResult = { data: null, error: { message: 'duplicate key value violates unique constraint "player_sessions_token_hash_key"', code: '23505' } };
+
+      const response = await loginPost(loginRequest({ username: 'gooduser1', password }));
+      const text = await response.text();
+
+      expect(response.status).toBe(500);
+      expect(JSON.parse(text)).toEqual({ error: 'Could not log you in. Please try again.' });
+      expect(text).not.toMatch(/duplicate|player_sessions|23505/);
+      log.mockRestore();
     });
 
     it('never adds coins for logging in (SRS-110.4)', async () => {
@@ -465,6 +670,7 @@ describe('Auth API routes', () => {
       const response = await loginPost(loginRequest({ username: 'gooduser1', password }));
 
       expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "This account isn't active and can't be logged in to." });
     });
   });
 });

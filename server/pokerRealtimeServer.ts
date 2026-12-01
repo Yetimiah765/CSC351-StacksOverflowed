@@ -52,6 +52,7 @@ import {
   HAND_START_COUNTDOWN_MS,
   MAX_BUY_IN_MULTIPLIER,
   MIN_BUY_IN_MULTIPLIER,
+  buyInRangeError,
   PokerTable,
 } from '../lib/pokerTable';
 import { POKER_TABLES, type PokerTableConfig } from '../lib/pokerTables';
@@ -597,11 +598,8 @@ async function startServer(supabase: SupabaseClient, secret: string) {
 
       // SRS-1.3: refuse an amount outside this table's range straight away;
       // the database re-checks it, and the player's balance, as it seats them.
-      const minBuyIn = MIN_BUY_IN_MULTIPLIER * table.bigBlind;
-      const maxBuyIn = MAX_BUY_IN_MULTIPLIER * table.bigBlind;
-      if (!Number.isInteger(buyIn) || (buyIn as number) < minBuyIn || (buyIn as number) > maxBuyIn) {
-        return { ok: false, error: `Buy-in must be between ${minBuyIn} and ${maxBuyIn}.` };
-      }
+      const rangeError = buyInRangeError(buyIn, table.bigBlind);
+      if (rangeError) return { ok: false, error: rangeError };
 
       // Reject a bad or taken seat before charging for it; table.join()
       // re-checks, since someone else can take the seat while we await.
@@ -660,11 +658,8 @@ async function startServer(supabase: SupabaseClient, secret: string) {
 
       // SRS-12.6: out of range. SRS-12.7 (more than the balance) is checked
       // by the database, against the balance it has locked.
-      const minBuyIn = MIN_BUY_IN_MULTIPLIER * table.bigBlind;
-      const maxBuyIn = MAX_BUY_IN_MULTIPLIER * table.bigBlind;
-      if (!Number.isInteger(buyIn) || (buyIn as number) < minBuyIn || (buyIn as number) > maxBuyIn) {
-        return { ok: false, error: `Buy-in must be between ${minBuyIn} and ${maxBuyIn}.` };
-      }
+      const rangeError = buyInRangeError(buyIn, table.bigBlind);
+      if (rangeError) return { ok: false, error: rangeError };
 
       const rebought = await queueWrite(entry, () => persistRebuy(supabase, entry.config.id, playerId, buyIn as number));
       if (!rebought.ok) return { ok: false, error: rebought.error };

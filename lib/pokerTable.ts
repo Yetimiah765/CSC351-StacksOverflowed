@@ -104,6 +104,21 @@ export const DEFAULT_BIG_BLIND = 5;
 // (which enforces it) and the table page (which clamps its input to it).
 export const MIN_BUY_IN_MULTIPLIER = 50;
 export const MAX_BUY_IN_MULTIPLIER = 200;
+
+/**
+ * SRS-1.3 / SRS-12.6: why a buy-in (joining) or buy-back is refused for being
+ * outside SRS-NFR-021's range at a table with this big blind, or null when it
+ * is a whole number inside it. The player's balance is checked by the database
+ * as it moves the coins (fn_poker_join / fn_poker_rebuy).
+ */
+export function buyInRangeError(buyIn: unknown, bigBlind: number): string | null {
+  const min = MIN_BUY_IN_MULTIPLIER * bigBlind;
+  const max = MAX_BUY_IN_MULTIPLIER * bigBlind;
+  if (typeof buyIn !== 'number' || !Number.isInteger(buyIn) || buyIn < min || buyIn > max) {
+    return `Buy-in must be between ${min} and ${max}.`;
+  }
+  return null;
+}
 // SRS-20.1: a hand needs at least this many dealt-in players.
 export const MIN_PLAYERS_TO_START = 3;
 // How long a table counts down once it has enough players, before the hand

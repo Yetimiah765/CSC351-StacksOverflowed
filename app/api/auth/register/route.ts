@@ -1,12 +1,13 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
 import {
+  checkName,
   hashPassword,
   isAtLeast21,
-  isValidName,
   isValidPassword,
   isValidUsername,
   PASSWORD_RULES_MESSAGE,
 } from '../../../../lib/auth';
+import { serverError } from '../../../../lib/serverError';
 
 interface RegisterBody {
   firstName?: string;
@@ -16,6 +17,8 @@ interface RegisterBody {
   password?: string;
   confirmPassword?: string;
 }
+
+const CREATE_FAILED = 'Could not create your account. Please try again.';
 
 export async function POST(request: Request) {
   try {
@@ -31,12 +34,13 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!isValidName(firstName) || !isValidName(lastName)) {
-      return Response.json(
-        { error: 'Names may only contain letters, spaces, apostrophes, and hyphens.' },
-        { status: 400 }
-      );
-    }
+    // The same name rules as editing a name on the profile (SRS-112.3):
+    // stored trimmed, and one too long for its column is refused here
+    // rather than failing the insert.
+    const first = checkName(firstName, 'First name');
+    if (first.error !== null) return Response.json({ error: first.error }, { status: 400 });
+    const last = checkName(lastName, 'Last name');
+    if (last.error !== null) return Response.json({ error: last.error }, { status: 400 });
 
     if (!isValidUsername(username)) {
       return Response.json(
@@ -83,7 +87,7 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (lookupError) {
-      return Response.json({ error: lookupError.message, code: lookupError.code }, { status: 500 });
+      return serverError('register: username lookup', lookupError, CREATE_FAILED);
     }
     if (existingUsername) {
       return Response.json({ error: 'That username is already taken or reserved.' }, { status: 400 });
@@ -93,17 +97,21 @@ export async function POST(request: Request) {
 
     const { data: player, error: playerError } = await supabase
       .from('players')
-      .insert({ first_name: firstName, last_name: lastName, birthday, password_hash: passwordHash })
+      .insert({ first_name: first.name, last_name: last.name, birthday, password_hash: passwordHash })
       .select('player_id, first_name, last_name, birthday, balance')
       .single();
 
+    // SRS-102.1: the database checks the age too (chk_players_minimum_age).
+    // isAtLeast21() uses the same New York date, but if the two ever disagree
+    // the player is told why, not shown the database's error.
+    if (playerError?.code === '23514' && playerError.message.includes('chk_players_minimum_age')) {
+      return Response.json({ error: 'You must be at least 21 years old to register.' }, { status: 400 });
+    }
+
     if (playerError || !player) {
-      // Surfaces the underlying constraint violation (e.g. the minimum-age
-      // check) instead of a generic message.
-      return Response.json(
-        { error: playerError?.message ?? 'Failed to create account.', code: playerError?.code },
-        { status: 400 }
-      );
+      // Anything else the database refused (the fields were all checked
+      // above): logged, never shown (SRS-NFR-111).
+      return serverError('register: player insert', playerError ?? 'no row returned', CREATE_FAILED, 400);
     }
 
     const { error: usernameError } = await supabase
@@ -114,16 +122,12 @@ export async function POST(request: Request) {
       // Two inserts can't share a transaction over PostgREST, so roll back
       // the player row by hand if the username insert loses a race.
       await supabase.from('players').delete().eq('player_id', player.player_id);
-      return Response.json(
-        { error: 'That username is already taken or reserved.', code: usernameError.code },
-        { status: 400 }
-      );
+      console.error('register: username insert:', usernameError.message);
+      return Response.json({ error: 'That username is already taken or reserved.' }, { status: 400 });
     }
 
     return Response.json({ player: { ...player, username } }, { status: 201 });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unexpected error';
-    const name = error instanceof Error ? error.name : undefined;
-    return Response.json({ error: message, name }, { status: 500 });
+    return serverError('register', error, CREATE_FAILED);
   }
 }

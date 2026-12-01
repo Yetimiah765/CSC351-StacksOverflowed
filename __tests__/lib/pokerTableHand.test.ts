@@ -1149,3 +1149,71 @@ describe('PokerTable missed blinds (SRS-11)', () => {
     expect(seat(table, 1)).toMatchObject({ missedSmallBlind: false, missedBigBlind: false });
   });
 });
+
+describe('PokerTable all-in run-out reveal (SRS-6.4)', () => {
+  it("reveals every in-hand player's hole cards when the board is run out, but never a folded hand", () => {
+    // Button 1, SB 2, BB 3, seat 4 under the gun.
+    const table = tableWith([1, 2, 3, 4], { 1: 200, 2: 200 });
+    table.startHand(
+      pick(0),
+      stackDeck([2, 3, 4, 1], { 1: 'Ah Ad', 2: 'Kh Kd', 3: 'Qh Qd', 4: '7c 2d' }, '3c 8s 9d 4h Jc')
+    );
+    play(table, [
+      [4, 'fold'],
+      [1, 'raise', 200], // all-in
+      [2, 'call'], // all-in
+      [3, 'call'],
+    ]);
+
+    // Only seat 3 can still act, so the rest of the board is run out (SRS-17.8)
+    // and every in-hand player's cards are shown with it.
+    const result = table.getState().lastHandResult;
+    expect(result).toMatchObject({ reason: 'showdown', ranOut: true });
+    const shown = Object.fromEntries((result?.shown ?? []).map((hand) => [hand.seatNumber, hand.cards]));
+    expect(shown).toEqual({ 1: ['Ah', 'Ad'], 2: ['Kh', 'Kd'], 3: ['Qh', 'Qd'] });
+    expect(shown[4]).toBeUndefined(); // folded (SRS-6.3)
+  });
+});
+
+describe('PokerTable public table state (SRS-1.7)', () => {
+  it('holds everything SRS-1.7 lists, and never anyone\'s hole cards', () => {
+    const table = tableWith([1, 2, 3, 4]);
+    table.startHand(pick(0)); // button 1, SB 2, BB 3
+    foldHand(table);
+    table.markDisconnected(p(4), 0); // sits the next hand out, so the big blind passes them
+    table.startHand(pick(0)); // button 2, SB 3, BB 1 (seat 4 skipped)
+    play(table, [[2, 'raise', 30]]);
+
+    const state = table.getState(0);
+
+    // Seat occupancy, each seated player's username and chip stack.
+    expect(state.seatedCount).toBe(4);
+    expect(state.seats.map((s) => s.playerId)).toEqual([p(1), p(2), p(3), p(4), null, null]);
+    expect(seat(table, 2)).toMatchObject({ username: 'P2', chipStack: 995 - 30 }); // lost its small blind in hand 1
+    // Each player's round contribution and the amount of each pot.
+    expect(seat(table, 2).bet).toBe(30);
+    expect(seat(table, 3).bet).toBe(5);
+    expect(state).toHaveProperty('pots');
+    expect(state).toHaveProperty('pot');
+    // The community cards (none yet: still pre-flop).
+    expect(state.board).toEqual([]);
+    // The dealer button, the small and big blind seats, the current bet.
+    expect(state).toMatchObject({ dealerSeat: 2, smallBlindSeat: 3, bigBlindSeat: 1, currentBet: 30 });
+    // The seat holding the turn, and the most recent player action.
+    expect(state.activeSeat).toBe(3);
+    expect(state.lastAction).toMatchObject({ seatNumber: 2, move: 'raise' });
+    // The waiting-for-players indicator.
+    expect(state.phase).toBe('in-hand');
+    // The blind-owed indicator: the big blind went past seat 4 while they sat out.
+    expect(seat(table, 4)).toMatchObject({ inHand: false, missedBigBlind: true });
+    // Never anyone's hole cards (SRS-6.1).
+    expect(JSON.stringify(state)).not.toMatch(/holeCards/);
+  });
+
+  it('shows the waiting-for-players indicator until enough players have sat down (SRS-1.7, SRS-20.5)', () => {
+    const state = tableWith([1, 2]).getState(0);
+
+    expect(state.phase).toBe('waiting');
+    expect(state.seatedCount).toBe(2);
+  });
+});

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import AuthLink, { type AuthLinkTo } from './AuthLink';
 import CardsAndChipsBackground from './CardsAndChipsBackground';
 import PokerWinHeader from './PokerWinHeader';
+import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
 import { SESSION_EXPIRED_KEY, SESSION_EXPIRES_KEY } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet = false }: Props) {
+  const motion = useMotionPause();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
@@ -83,11 +85,12 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
   // falling cards and chips (SRS-101.13) behind it, and its own header across
   // the top: one animation of a won poker hand, its pot stacked into towers.
   return (
-    <main className={`relative ${onTablet ? 'min-h-full' : 'min-h-page'} bg-slate-950 text-slate-100 flex items-center justify-center px-6 py-10`}>
+    <main className={`relative ${onTablet ? 'min-h-full' : 'min-h-page'} bg-slate-950 text-slate-100 flex items-center justify-center px-6 py-10 ${motion.paused ? MOTION_PAUSED_CLASS : ''}`}>
       <CardsAndChipsBackground />
       <section className="relative w-full max-w-4xl rounded-3xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl shadow-black/40 sm:p-12 sm:pb-16">
-        <div className="-mx-8 -mt-8 mb-10 overflow-hidden rounded-t-[23px] border-b border-white/10 sm:-mx-12 sm:-mt-12">
+        <div className="relative -mx-8 -mt-8 mb-10 overflow-hidden rounded-t-[23px] border-b border-white/10 sm:-mx-12 sm:-mt-12">
           <PokerWinHeader />
+          <PauseMotionButton paused={motion.paused} onToggle={motion.toggle} />
         </div>
         <h1 className="text-4xl font-semibold sm:text-5xl">Welcome back</h1>
         {notice ? (

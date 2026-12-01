@@ -237,6 +237,9 @@ body {
   from { transform: translate3d(0, 0, 0) scale(1); }
   to { transform: translate3d(6vw, -5vh, 0) scale(1.15); }
 }
+/* SRS-NFR-109 (WCAG 2.2.2): the sign-up and login screens' Pause animation
+   button (components/auth/PauseMotion.tsx) stops everything moving on them. */
+.motion-paused, .motion-paused * { animation-play-state: paused !important; }
 .drift-fall { animation: drift-fall var(--fall) linear var(--delay) infinite; will-change: transform; }
 .drift-sway { animation: drift-sway var(--sway-time) ease-in-out var(--delay) infinite alternate; perspective: 600px; }
 .drift-tilt { animation: drift-tilt var(--tilt-time) ease-in-out var(--delay) infinite alternate; }

@@ -1,6 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
+import { createRequire } from 'module';
 import { join, relative, sep } from 'path';
+import * as React from 'react';
+import { createElement, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
+import { PauseMotionButton } from '../../components/auth/PauseMotion';
 import { BLOCKING_IMPACTS, CHECKED_PAGES, WCAG_21_AA_TAGS, judgeAccessibility, pathFor, type CheckedPage } from '../../lib/accessibility';
 
 // SRS-NFR-109: every page conforms to WCAG 2.1 AA, with zero critical or
@@ -8,6 +12,13 @@ import { BLOCKING_IMPACTS, CHECKED_PAGES, WCAG_21_AA_TAGS, judgeAccessibility, p
 // these hold the rules it uses and that it covers every page.
 
 const APP = join(__dirname, '../../app');
+
+// As in deleteAccountDialog.test.ts: Vitest's classic JSX transform calls the
+// global React, and the project has no @types/react-dom.
+(globalThis as { React?: typeof React }).React = React;
+const { renderToStaticMarkup } = createRequire(__filename)('react-dom/server') as {
+  renderToStaticMarkup: (element: ReactElement) => string;
+};
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -80,5 +91,35 @@ describe('Accessibility fixes (SRS-NFR-109)', () => {
     for (const path of ['components/auth/RegisterScreen.tsx', 'components/profile/StatsSection.tsx', 'components/profile/ProfilePhoto.tsx', 'components/profile/PublicProfileView.tsx', 'components/BlindBoxShop.tsx']) {
       expect(read(path), path).not.toMatch(/text-slate-(500|600|700)\b/);
     }
+  });
+});
+
+// WCAG 2.2.2 (Pause, Stop, Hide), found in the manual check: the sign-up and
+// login screens keep things moving beside the form (the falling cards and
+// chips, the header's scenes), so each offers a button that pauses them.
+describe('Pausing the sign-up and login animations (SRS-NFR-109)', () => {
+  const read = (path: string) => readFileSync(join(__dirname, '../..', path), 'utf8');
+
+  it('says what the button does, and whether it is pressed', () => {
+    const playing = renderToStaticMarkup(createElement(PauseMotionButton, { paused: false, onToggle: () => {} }));
+    const paused = renderToStaticMarkup(createElement(PauseMotionButton, { paused: true, onToggle: () => {} }));
+    expect(playing).toMatch(/<button type="button" aria-pressed="false"[^>]*>.*Pause animation<\/button>/);
+    expect(paused).toMatch(/<button type="button" aria-pressed="true"[^>]*>.*Play animation<\/button>/);
+    // Nothing moves with reduced motion, so there is nothing to pause.
+    expect(playing).toContain('motion-reduce:hidden');
+  });
+
+  it('stops every CSS animation inside a paused screen', () => {
+    expect(read('app/globals.css')).toMatch(/\.motion-paused, \.motion-paused \* \{ animation-play-state: paused !important; \}/);
+  });
+
+  it('is on both screens, which pause everything they show, the sign-up header\'s own clock too', () => {
+    for (const path of ['components/auth/RegisterScreen.tsx', 'components/auth/LoginScreen.tsx']) {
+      const screen = read(path);
+      expect(screen, path).toContain('<PauseMotionButton paused={motion.paused} onToggle={motion.toggle} />');
+      expect(screen, path).toMatch(/<main className=\{`[^`]*\$\{motion\.paused \? MOTION_PAUSED_CLASS : ''\}`\}>/);
+    }
+    expect(read('components/auth/RegisterScreen.tsx')).toContain('<CasinoMoments paused={motion.paused} />');
+    expect(read('components/auth/CasinoMoments.tsx')).toMatch(/if \(!pausedRef\.current\) played \+=/);
   });
 });

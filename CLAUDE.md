@@ -14,6 +14,7 @@ npx vitest run __tests__/api/auth.test.ts   # run a single test file
 npm run test:security # Row Level Security attack tests against the real Supabase project (needs .env credentials; creates and deletes its own rows)
 npm run test:shuffle  # SRS-NFR-023: 1,000,000 poker shuffles, chi-square test at 0.01 (about 5 s)
 npm run test:latency [tableId] [samples]  # SRS-NFR-017: times table-state round trips against the running poker server
+npm run test:home-load [url] [runs]  # SRS-NFR-110: times the home page's first load on an emulated 25 Mbps connection (default http://localhost:3000/, 5 runs; measure a production build)
 ```
 
 ## Environment setup

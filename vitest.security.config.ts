@@ -1,13 +1,14 @@
 import { defineConfig } from 'vitest/config';
 
-// Security tests run against the real Supabase project, so they are kept out
-// of the default `npm test` run. Use `npm run test:security`.
+// `npm run test:security`: the Row Level Security attack tests, which talk to
+// a real (scratch) Supabase project. Kept out of `npm test`, which mocks the
+// database and needs no network or credentials.
 export default defineConfig({
   test: {
     environment: 'node',
-    globals: true,
-    include: ['__tests__/security/**/*.test.ts'],
+    include: ['__tests__/security/**/*.rls.test.ts'],
     testTimeout: 30_000,
     hookTimeout: 60_000,
+    fileParallelism: false,
   },
 });

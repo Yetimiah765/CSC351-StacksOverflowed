@@ -992,7 +992,7 @@ flowchart LR
 
 *Traces to: UR-103*
 
-**SRS-103.3, JO, Session persistence.** The system shall keep the player logged in while the active website tab remains open unless the player manually logs out or the session is invalidated.
+**SRS-103.3, JO, Session persistence.** The system shall keep the player logged in while the active website tab remains open unless the player manually logs out, the login expires (SRS-105.7), or the session is invalidated.
 
 *Traces to: UR-103, UR-105*
 
@@ -1084,6 +1084,10 @@ flowchart LR
 
 *Traces to: UR-104*
 
+**SRS-104.8, JO, Login attempt limit.** After 5 incorrect passwords in a row for an account, the system shall refuse to log in to that account for 15 minutes, even with the correct password, and shall tell the player when they can try again. A successful login shall reset the count.
+
+*Traces to: UR-104*
+
 ### UR-105, JO – Log Out
 
 *User story: As a logged-in player, I want to manually log out of my account and have my login session end when I close the website tab, so that my account is not automatically accessible when I reopen the website.*
@@ -1113,6 +1117,10 @@ flowchart LR
 *Note: when account deletion (UR-106) is built, deleting an account shall end the same way.*
 
 *Traces to: UR-105*
+
+**SRS-105.7, JO, Session expiry.** A login shall last 3 hours. When it ends, the system shall refuse the session and log the player out in every open tab of the website, telling them that their login has expired and asking them to log in again.
+
+*Traces to: UR-105, UR-103*
 
 ### UR-106, JO – Delete Account
 
@@ -1982,6 +1990,14 @@ flowchart LR
 
 *Traces to: UR-107*
 
+**SRS-NFR-111, JO, Error detail disclosure.** When a request fails because of a database or server error, the system shall not send the error's details (database messages and codes, table or constraint names) to the browser. It shall show the player a plain message and keep the details in the server's logs.
+
+*Traces to: UR-101, UR-103, UR-104, UR-111, UR-122, UR-128, UR-129*
+
+**SRS-NFR-112, JO, Browser security headers.** Every page and API response of the website shall be sent with headers that forbid other websites from showing it inside a frame, stop browsers from guessing a response's content type, and send other websites no more than the website's own address as the referrer.
+
+*Traces to: UR-103, UR-106, UR-111, UR-113*
+
 # **7\. Sports Betting on Live Sports**
 
 **UR-201, SP \- Browse Sports Events**
@@ -2225,6 +2241,38 @@ Traces to: UR-216
 **SRS-216.6, Display previous week's results.** The system shall allow the player to view the final leaderboard of the previous leaderboard week.
 
 Traces to: UR-216
+
+**UR-219, SP \- Place Parlay Bets**
+
+**User story:** As a player, I want to combine picks from different games into one bet, so that I can win a bigger payout when all of them come in.
+
+**SRS-219.1, Build a parlay.** The system shall allow the player to combine between 2 and 10 available betting outcomes from different sports events into a single parlay wager.
+
+Traces to: UR-219
+
+**SRS-219.2, Calculate parlay odds and payout.** The system shall calculate a parlay's combined odds as the product of its outcomes' odds and shall display the potential total payout for the entered wager amount before the parlay is submitted.
+
+Traces to: UR-219
+
+**SRS-219.3, Place a parlay.** The system shall deduct the parlay wager amount from the player's balance, record the odds of each outcome at placement, and record the parlay as active when the player confirms it.
+
+Traces to: UR-219
+
+**SRS-219.4, Settle a parlay.** The system shall settle a parlay as won only when every outcome in it wins, as lost when any outcome loses, and shall remove refunded outcomes and recalculate the payout from the remaining outcomes, refunding the wager if every outcome is refunded.
+
+Traces to: UR-219
+
+**SRS-219.5, Prevent outcomes from the same event.** The system shall prevent the player from adding more than one outcome from the same sports event to a parlay.
+
+Traces to: UR-219
+
+**SRS-219.6, Cancel a parlay.** The system shall allow the player to cancel an active parlay and return the full wager amount, up to 1 hour before the earliest start time of the sports events in that parlay.
+
+Traces to: UR-219
+
+**SRS-219.7, Count parlays on the leaderboard.** The system shall count each decided parlay on the weekly sports leaderboard as a single bet, in the leaderboard week in which the last of its sports events started.
+
+Traces to: UR-219
 
 # **8\. Roulette**
 

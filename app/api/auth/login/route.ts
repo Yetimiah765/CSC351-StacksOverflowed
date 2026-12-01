@@ -1,5 +1,17 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
-import { generateSessionToken, hashSessionToken, verifyPassword } from '../../../../lib/auth';
+import {
+  generateSessionToken,
+  hashSessionToken,
+  isValidUsername,
+  lockedMessage,
+  LOGIN_LOCK_MINUTES,
+  MAX_LOGIN_FAILURES,
+  verifyPassword,
+} from '../../../../lib/auth';
+import { SESSION_MS } from '../../../../lib/session';
+import { serverError } from '../../../../lib/serverError';
+
+const LOGIN_FAILED = 'Could not log you in. Please try again.';
 
 export async function POST(request: Request) {
   try {
@@ -23,6 +35,15 @@ export async function POST(request: Request) {
       Response.json({ error: 'No account was found with that username.', accountNotFound: true }, { status: 404 });
     const incorrectPassword = () => Response.json({ error: 'Incorrect password.' }, { status: 401 });
 
+    // SRS-104.2: only the exact username, ignoring capitals, opens an account.
+    // ilike reads % and _ (and PostgREST's *) as wildcards, so "name%" would
+    // match "name1". Every username is 6-10 letters and numbers (SRS-101.4,
+    // SRS-101.5, and the CHECK on usernames.username), so anything else can't
+    // be an account, and what reaches ilike has no wildcards in it.
+    if (!isValidUsername(username)) {
+      return accountNotFound();
+    }
+
     // SRS-101.7: username lookup is case-insensitive, and only the current
     // username (not a reserved former one) can be used to log in.
     const { data: usernameRow, error: usernameError } = await supabase
@@ -33,7 +54,7 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (usernameError) {
-      return Response.json({ error: usernameError.message }, { status: 500 });
+      return serverError('login: username lookup', usernameError, LOGIN_FAILED);
     }
     if (!usernameRow) {
       return accountNotFound();
@@ -49,9 +70,43 @@ export async function POST(request: Request) {
       return accountNotFound();
     }
 
+    // SRS-104.8: after 5 wrong passwords in a row the account is locked for
+    // 15 minutes, even to the right one, so nobody can keep guessing. An
+    // attempt while locked isn't checked or counted.
+    const { data: attempts } = await supabase
+      .from('login_attempts')
+      .select('locked_until')
+      .eq('player_id', player.player_id)
+      .maybeSingle();
+    const lockedFor = attempts?.locked_until ? Date.parse(attempts.locked_until) - Date.now() : 0;
+    if (lockedFor > 0) {
+      return Response.json({ error: lockedMessage(lockedFor), lockedUntil: attempts!.locked_until }, { status: 429 });
+    }
+
     // SRS-104.6: verify against the stored hash rather than plaintext.
     const passwordMatches = await verifyPassword(password, player.password_hash);
+
+    // Counted in one statement per attempt, so attempts at once can't slip
+    // past the limit; a correct password clears the count.
+    const { data: recorded, error: recordError } = await supabase.rpc('fn_record_login', {
+      p_player_id: player.player_id,
+      p_success: passwordMatches,
+      p_max_failures: MAX_LOGIN_FAILURES,
+      p_lock_seconds: LOGIN_LOCK_MINUTES * 60,
+    });
+    if (recordError) console.error('fn_record_login failed:', recordError.message);
+
     if (!passwordMatches) {
+      const result = recorded as { status: string; locked_until?: string } | null;
+      if (result?.status === 'locked') {
+        return Response.json(
+          {
+            error: `Incorrect password. That's ${MAX_LOGIN_FAILURES} wrong passwords in a row, so this account is locked for ${LOGIN_LOCK_MINUTES} minutes.`,
+            lockedUntil: result.locked_until,
+          },
+          { status: 429 }
+        );
+      }
       return incorrectPassword();
     }
 
@@ -60,7 +115,7 @@ export async function POST(request: Request) {
     // pending-deletion account stays locked out (formerly SRS-106.7).
     if (player.account_status === 'Pending Deletion') {
       return Response.json(
-        { error: 'This account is pending deletion and cannot be accessed.' },
+        { error: "This account isn't active and can't be logged in to." },
         { status: 403 }
       );
     }
@@ -70,17 +125,25 @@ export async function POST(request: Request) {
 
     // SRS-103.5: logging in replaces any existing session for this
     // player (player_sessions.player_id is UNIQUE), invalidating it.
+    // SRS-105.7: the session starts now, so created_at is set here; an upsert
+    // would otherwise keep the previous login's start time.
+    const startedAt = new Date();
     const { error: sessionError } = await supabase
       .from('player_sessions')
-      .upsert({ player_id: player.player_id, token_hash: tokenHash }, { onConflict: 'player_id' });
+      .upsert(
+        { player_id: player.player_id, token_hash: tokenHash, created_at: startedAt.toISOString() },
+        { onConflict: 'player_id' }
+      );
 
     if (sessionError) {
-      return Response.json({ error: sessionError.message }, { status: 500 });
+      return serverError('login: session', sessionError, LOGIN_FAILED);
     }
 
     return Response.json(
       {
         token,
+        // When this login ends (SRS-105.7), so every tab can sign out then.
+        expiresAt: new Date(startedAt.getTime() + SESSION_MS).toISOString(),
         player: {
           playerId: player.player_id,
           firstName: player.first_name,
@@ -92,7 +155,6 @@ export async function POST(request: Request) {
       { status: 200 }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unexpected error';
-    return Response.json({ error: message }, { status: 500 });
+    return serverError('login', error, LOGIN_FAILED);
   }
 }

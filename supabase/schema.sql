@@ -1450,6 +1450,56 @@ CREATE POLICY "Players can read their own seats"
     TO authenticated
     USING ((SELECT auth.uid()) IS NOT NULL AND player_id = (SELECT current_player_id()));
 
+-- Row Level Security on players (Sprint 6, JO; same as
+-- supabase/rls-players.sql, which explains the rules). A logged-in player may
+-- read and change only their own row, reached through player_auth_links and
+-- current_player_id() above; visitors get nothing. Column permissions then let
+-- a player change only their name, bio and photo, never read a password hash,
+-- and leave creating and deleting accounts to the server (service role).
+ALTER TABLE public.players ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Players can read their own row"
+    ON public.players
+    FOR SELECT
+    TO authenticated
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
+
+-- No INSERT policy: accounts are created only by sign-up on the server.
+
+CREATE POLICY "Players can update their own row"
+    ON public.players
+    FOR UPDATE
+    TO authenticated
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    )
+    WITH CHECK (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
+
+-- No DELETE policy: accounts are deleted only by the server's
+-- DELETE /api/profile, after it checks the player's password (SRS-106.2)
+-- and that they aren't seated at poker (SRS-106.10). A player deleting
+-- their own row here would skip both.
+
+REVOKE UPDATE ON public.players FROM anon, authenticated;
+GRANT UPDATE (first_name, last_name, bio, profile_photo) ON public.players TO authenticated;
+
+REVOKE SELECT ON public.players FROM anon, authenticated;
+GRANT SELECT (player_id, first_name, last_name, birthday, balance, bio,
+              profile_photo, account_status, created_at, username_changed_at)
+    ON public.players TO authenticated;
+
+REVOKE INSERT ON public.players FROM anon, authenticated;
+
+--    Deleting accounts is the server's too (no DELETE policy above).
+REVOKE DELETE ON public.players FROM anon, authenticated;
+
 -- SRS-1.1 / SRS-NFR-022: a table cannot shrink below a seat that is in use.
 CREATE OR REPLACE FUNCTION fn_poker_tables_seat_capacity()
 RETURNS TRIGGER

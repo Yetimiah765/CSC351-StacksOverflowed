@@ -14,6 +14,7 @@
     "test:security": "vitest run --config vitest.security.config.ts",
     "test:shuffle": "tsx scripts/shuffleUniformity.ts",
     "test:latency": "tsx scripts/pokerSyncLatency.ts",
+    "test:home-load": "tsx scripts/homePageLoad.ts",
     "sync:sports": "tsx scripts/syncSports.ts"
   },
   "dependencies": {

@@ -97,6 +97,23 @@ describe('Public profile API route', () => {
     expect([resized.format, resized.width, resized.height]).toEqual(['png', 256, 256]);
   });
 
+  it("gives a seat's profile window the player's username, picture and bio together (SRS-8.3)", async () => {
+    // Selecting a seated player's picture at the poker table opens their
+    // profile in a window (ProfileWindow), filled from this route by their
+    // player id, the same id the seat carries.
+    const png = await sharp({ create: { width: 120, height: 120, channels: 3, background: '#e63946' } }).png().toBuffer();
+    tables.usernames.maybeSingleResult = { data: { username: 'RiverRat' }, error: null };
+    tables.players.maybeSingleResult = { data: { bio: 'All in on the river.', profile_photo: `\\x${png.toString('hex')}` }, error: null };
+
+    const response = await get('42');
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ playerId: 42, username: 'RiverRat', bio: 'All in on the river.' });
+    expect(body.photoUrl).toMatch(/^data:image\/png;base64,/);
+    expect(tables.usernames.eq).toHaveBeenCalledWith('player_id', 42);
+  });
+
   it("shows the default icon for a stored photo that can't be read, instead of failing (SRS-121.5, bug #1122)", async () => {
     // Starts like a PNG but isn't one, as an upload from before PR #1084 could be.
     tables.players.maybeSingleResult = { data: { bio: null, profile_photo: '\\x89504e470d0a1a0a00' }, error: null };

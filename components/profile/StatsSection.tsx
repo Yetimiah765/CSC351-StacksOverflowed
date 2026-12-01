@@ -56,14 +56,14 @@ export default function StatsSection({ stats, loadError }: { stats: PlayerStats 
               <li key={game.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm">
                 <span className="text-slate-200">{game.name}</span>
                 {!game.recordsResults && !hasFigures ? (
-                  <span className="text-slate-500">Not recorded yet</span>
+                  <span className="text-slate-400">Not recorded yet</span>
                 ) : result ? (
                   <span className="flex gap-4">
                     <span className="text-emerald-300">Won {result.moneyWon.toLocaleString('en-US')}</span>
                     <span className="text-rose-300">Lost {result.moneyLost.toLocaleString('en-US')}</span>
                   </span>
                 ) : (
-                  <span className="text-slate-500">—</span>
+                  <span className="text-slate-400">—</span>
                 )}
               </li>
             );

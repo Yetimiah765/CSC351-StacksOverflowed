@@ -667,7 +667,7 @@ export default function CasinoFloor() {
                     {object.interactive.name}
                   </Link>
                 ) : (
-                  <span key={object.id} className="px-3 py-1.5 text-slate-600">
+                  <span key={object.id} className="px-3 py-1.5 text-slate-400">
                     {object.interactive?.name} (soon)
                   </span>
                 )

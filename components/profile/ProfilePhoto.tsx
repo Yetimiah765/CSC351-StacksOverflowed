@@ -156,7 +156,7 @@ export default function ProfilePhoto({
             className="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-100 transition hover:bg-slate-800 disabled:opacity-50"
           >
             {busy === 'uploading' ? 'Uploading…' : 'Upload new photo'}
-            <span className="block text-xs text-slate-500">PNG only, up to 5 MB</span>
+            <span className="block text-xs text-slate-400">PNG only, up to 5 MB</span>
           </button>
           {photoUrl ? (
             <button

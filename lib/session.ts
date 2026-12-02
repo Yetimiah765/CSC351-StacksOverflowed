@@ -13,6 +13,14 @@ export const SESSION_WARNING_MS = 2 * 60 * 1000;
 export const SESSION_EXPIRES_KEY = 'player_token_expires_at';
 // sessionStorage: set when a login has just expired, so the login form can say so.
 export const SESSION_EXPIRED_KEY = 'session-expired';
+// sessionStorage: set when this tab's login was replaced by a newer one
+// (SRS-103.5), so the login form can say so.
+export const LOGIN_REPLACED_KEY = 'login-replaced';
+export const REPLACED_NOTICE = 'Your account was logged in from another tab or device, so you were logged out here. Log in again to use it here.';
+
+// SRS-103.5: how often the logged-in tab checks its login is still the
+// account's (LoginHeartbeat, POST /api/auth/heartbeat).
+export const HEARTBEAT_MS = 30 * 1000;
 
 /** Whether a session that started at `startedAt` has run out. */
 export function sessionExpired(startedAt: string | number | Date, now: number = Date.now()): boolean {

@@ -35,6 +35,11 @@ export const SILENCE_MS = 15 * 60 * 1000;
 // sessionStorage: set when this tab's login ended because the server heard
 // it close or stop checking in (SRS-105.2), so the login form can say so.
 export const LOGIN_CLOSED_KEY = 'login-closed';
+// sessionStorage: set when this tab's login ended because the tab was
+// duplicated (SRS-103.6), so the login form can say so (SRS-103.7).
+export const LOGIN_DUPLICATED_KEY = 'login-duplicated';
+export const DUPLICATED_NOTICE = 'This tab was duplicated, so your login ended in both copies to keep your account safe. Log in again in the tab you want to use.';
+
 export const CLOSED_NOTICE = 'Your login ended because this tab was closed or stopped checking in for a while. Log in again.';
 
 /** Whether a session that started at `startedAt` has run out. */

@@ -48,7 +48,8 @@ export const GAMES: Game[] = [
     href: '/roulette',
     tag: 'Table game',
     statsCode: 'roulette',
-    recordsResults: false,
+    // Since fn_spin_roulette() adds each spin's result (SRS-118.1, 118.3).
+    recordsResults: true,
   },
   {
     id: 'slots',
@@ -57,7 +58,8 @@ export const GAMES: Game[] = [
     href: '/slots',
     tag: 'Reels',
     statsCode: 'slots',
-    recordsResults: false,
+    // Since fn_spin_slots() adds each spin's result (SRS-118.1, 118.3).
+    recordsResults: true,
   },
   {
     id: 'sports-betting',

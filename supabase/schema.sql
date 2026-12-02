@@ -3353,6 +3353,20 @@ BEGIN
      WHERE player_id = p_player_id
     RETURNING balance INTO v_balance;
 
+    -- SRS-117/118: the spin's result in the player's roulette row of
+    -- player_game_stats: only the profit as money won (SRS-117.3), the
+    -- whole amount lost as money lost (SRS-117.6), and nothing when the
+    -- spin breaks even (SRS-117.7). Never the balance's other moves.
+    IF v_returned <> v_staked::BIGINT THEN
+        INSERT INTO player_game_stats (player_id, game_code, money_won, money_lost)
+        VALUES (p_player_id, 'roulette',
+                GREATEST(v_returned - v_staked::BIGINT, 0),
+                GREATEST(v_staked::BIGINT - v_returned, 0))
+        ON CONFLICT (player_id, game_code) DO UPDATE
+           SET money_won  = player_game_stats.money_won  + EXCLUDED.money_won,
+               money_lost = player_game_stats.money_lost + EXCLUDED.money_lost;
+    END IF;
+
     RETURN jsonb_build_object('status', 'spun',
                               'spin_id', v_spin_id,
                               'winning_number', n,
@@ -3514,6 +3528,20 @@ BEGIN
        SET balance = balance - p_bet + v_payout
      WHERE player_id = p_player_id
     RETURNING balance INTO v_balance;
+
+    -- SRS-117/118: the spin's result in the player's slots row of
+    -- player_game_stats: only the profit as money won (SRS-117.3), the
+    -- whole bet lost as money lost (SRS-117.6), and nothing when the spin
+    -- pays back exactly the bet (SRS-117.7).
+    IF v_payout <> p_bet THEN
+        INSERT INTO player_game_stats (player_id, game_code, money_won, money_lost)
+        VALUES (p_player_id, 'slots',
+                GREATEST(v_payout - p_bet, 0),
+                GREATEST(p_bet - v_payout, 0))
+        ON CONFLICT (player_id, game_code) DO UPDATE
+           SET money_won  = player_game_stats.money_won  + EXCLUDED.money_won,
+               money_lost = player_game_stats.money_lost + EXCLUDED.money_lost;
+    END IF;
 
     RETURN jsonb_build_object('status', 'spun',
                               'spin_id', v_spin_id,

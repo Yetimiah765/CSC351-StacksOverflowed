@@ -60,5 +60,8 @@ export default function Slosh({ amount, gentle = false }: { amount: MutableRefOb
     // With reduced motion, it holds still at its slosh rather than moving.
     if (!gentle) effect.uniforms.get('time')!.value += step;
   });
-  return <primitive object={effect} dispose={null} />;
+  // No dispose={null} here: React Three Fiber copies it onto the effect,
+  // replacing its dispose method with null, so the cleanup above would throw
+  // on leaving the floor (bug #1261). It never disposes a primitive itself.
+  return <primitive object={effect} />;
 }

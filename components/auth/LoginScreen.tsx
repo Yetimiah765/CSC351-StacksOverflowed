@@ -6,7 +6,7 @@ import CardsAndChipsBackground from './CardsAndChipsBackground';
 import PokerWinHeader from './PokerWinHeader';
 import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
 import { type LoginLock, UNLOCKED_TEXT, lockFromReply, sameAccount } from '../../lib/loginLock';
-import { savePlayerLogin } from '../../lib/playerToken';
+import { savePlayerLogin, takeRefusedLoginReason } from '../../lib/playerToken';
 import { CLOSED_NOTICE, DUPLICATED_NOTICE, LOGIN_CLOSED_KEY, LOGIN_DUPLICATED_KEY, LOGIN_REPLACED_KEY, REPLACED_NOTICE, SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
@@ -60,6 +60,15 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
         // SRS-105.2: the server heard this tab close, or stop checking in.
         sessionStorage.removeItem(LOGIN_CLOSED_KEY);
         setNotice(CLOSED_NOTICE);
+      } else {
+        // A page here was refused (a 401) and dropped the login before
+        // anything said why: ask now (SRS-105.3, a tab restored after its
+        // login ended; SRS-103.5; SRS-105.7).
+        takeRefusedLoginReason().then((reason) => {
+          if (reason === 'closed') setNotice(CLOSED_NOTICE);
+          else if (reason === 'expired') setNotice('Your login has expired. Log in again.');
+          else if (reason === 'replaced') setNotice(REPLACED_NOTICE);
+        });
       }
     } catch {
       // Storage blocked: no notice, the form still works.

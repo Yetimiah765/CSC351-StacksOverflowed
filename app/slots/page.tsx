@@ -7,7 +7,7 @@ import Paytable from '../../components/slots/Paytable';
 import SlotReels from '../../components/slots/SlotReels';
 import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { initialSlotBet, winningRow, type SlotSymbolName } from '../../lib/slots';
-import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // What POST /api/slots/spin returns once the spin is committed.
 interface SpinResponse {
@@ -59,7 +59,7 @@ export default function SlotsPage() {
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${playerToken}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           router.replace('/login');
           return;
         }
@@ -100,7 +100,7 @@ export default function SlotsPage() {
       });
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
-        forgetPlayerToken();
+        forgetRefusedLogin();
         router.replace('/login');
         return;
       }

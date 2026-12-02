@@ -19,7 +19,7 @@ describe.each(PAGES)('the %s page (SRS-108.3)', (page) => {
 
   it('sends a player whose session has run out to log in, forgetting it', () => {
     expect(source(page)).toMatch(
-      /status === 401\) \{[^}]*forgetPlayerToken\(\);[^}]*router\.replace\(["']\/login["']\)/
+      /status === 401\) \{[^}]*forgetRefusedLogin\(\);[^}]*router\.replace\(["']\/login["']\)/
     );
   });
 });
@@ -39,7 +39,7 @@ describe('the poker lobby and tables, through usePlayerProfile() (SRS-108.3)', (
 
   it('sends a player whose session has run out to log in, forgetting it', () => {
     expect(hook).toMatch(
-      /status === 401\) \{[^}]*forgetPlayerToken\(\);[^}]*router\.replace\(["']\/login["']\)/
+      /status === 401\) \{[^}]*forgetRefusedLogin\(\);[^}]*router\.replace\(["']\/login["']\)/
     );
   });
 });

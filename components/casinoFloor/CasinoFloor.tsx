@@ -31,7 +31,7 @@ import { WISH_COIN_KEY, parseCoinSpot, serializeCoinSpot, wishDay } from '../../
 import { playHref, useSignedIn } from '../useSignedIn';
 import CheckInTablet from './CheckInTablet';
 import type { DoorsSide, WalkInput } from './Scene';
-import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // The home page: a 3D casino floor to walk around, the camera following the
 // player from behind (./Scene.tsx draws it; lib/casinoFloor.ts has the
@@ -207,7 +207,7 @@ export default function CasinoFloor() {
       .then((res) => {
         if (cancelled) return;
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           notifyBalanceChanged();
           setSessionOk(false);
         } else {
@@ -517,7 +517,7 @@ export default function CasinoFloor() {
         if (typeof body.msRemaining === 'number' && body.msRemaining > 0) setNextWish(Date.now() + body.msRemaining);
         if (res.status === 401) {
           // The session ended elsewhere: a guest now, where they stand.
-          forgetPlayerToken();
+          forgetRefusedLogin();
           setSignedInHere(false);
           notifyBalanceChanged();
           setWishNote({ text: 'Your session has ended. Log in again to make a wish.', final: true });

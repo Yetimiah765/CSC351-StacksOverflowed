@@ -9,7 +9,7 @@ import { APPEARANCE_CHANGED_EVENT, BALANCE_CHANGED_EVENT } from '../lib/balanceE
 import { askHomeToCheckIn } from '../lib/checkIn';
 import { OUTLINE_ACCENTS } from '../lib/cosmetics';
 import DefaultAvatar from './profile/DefaultAvatar';
-import { forgetPlayerToken, getPlayerToken } from '../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../lib/playerToken';
 
 // The outline artwork is a large module, so it loads only for logged-in
 // players, after the page is up, instead of in every page's first load.
@@ -73,7 +73,7 @@ export default function NavBar() {
       // The session ended elsewhere (a newer login, SRS-103.5), so this
       // browser is no longer logged in.
       if (res.status === 401) {
-        forgetPlayerToken();
+        forgetRefusedLogin();
         setSignedIn(false);
         setBalance(0);
         setPlayerId(null);

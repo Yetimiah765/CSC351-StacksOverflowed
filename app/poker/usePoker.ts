@@ -20,7 +20,7 @@ import {
   type PokerActionRequest,
   type PokerSyncPayload,
 } from '../../lib/pokerRealtime';
-import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // How long to wait for the poker server's ack before giving up — e.g. when
 // `npm run realtime` isn't running, nothing would ever answer.
@@ -70,7 +70,7 @@ export function usePlayerProfile() {
     fetch('/api/profile?photo=none', { headers: { Authorization: `Bearer ${stored}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           setToken(null);
           router.replace('/login');
           return;

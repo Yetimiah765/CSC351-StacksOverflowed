@@ -103,11 +103,10 @@ export default function PasswordEditor({
             aria-invalid={mismatch}
             className={INPUT_CLASS}
           />
-          {mismatch ? (
-            <p aria-live="polite" className="mt-2 text-sm font-semibold text-red-400">
-              The new passwords don&apos;t match.
-            </p>
-          ) : null}
+          {/* Always there, so it's read out as it appears (SRS-NFR-109). */}
+          <div role="status">
+            {mismatch ? <p className="mt-2 text-sm font-semibold text-red-400">The new passwords don&apos;t match.</p> : null}
+          </div>
         </div>
       </div>
     </EditDialog>

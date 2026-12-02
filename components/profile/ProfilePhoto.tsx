@@ -168,11 +168,10 @@ export default function ProfilePhoto({
               {busy === 'removing' ? 'Removing…' : 'Remove photo'}
             </button>
           ) : null}
-          {error ? (
-            <p role="alert" className="mt-2 rounded-xl border border-red-800 bg-red-950/60 p-2 text-xs text-red-200">
-              {error}
-            </p>
-          ) : null}
+          {/* Always there while the menu is, so an upload's error is read out (SRS-NFR-109). */}
+          <div role="alert">
+            {error ? <p className="mt-2 rounded-xl border border-red-800 bg-red-950/60 p-2 text-xs text-red-200">{error}</p> : null}
+          </div>
         </div>
       ) : null}
 

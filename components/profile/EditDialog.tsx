@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 // The pop-up every pencil on the profile page opens (the bio now; names,
 // username, and password in later steps): a dimmed backdrop, a title, the
@@ -24,6 +24,14 @@ export default function EditDialog({
   children: React.ReactNode;
 }) {
   const titleId = useId();
+  // What opened it (its pencil), read as it first draws, before the field
+  // inside takes the focus; the focus goes back there when it closes, so a
+  // keyboard or screen reader user carries on where they were (SRS-NFR-109).
+  const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  useEffect(() => {
+    const back = opener.current;
+    return () => back?.focus();
+  }, []);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -53,9 +61,8 @@ export default function EditDialog({
 
         <div className="mt-4">{children}</div>
 
-        {error ? (
-          <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p>
-        ) : null}
+        {/* Read out as it appears (SRS-NFR-109): the region is always there. */}
+        <div role="alert">{error ? <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p> : null}</div>
 
         <div className="mt-6 flex justify-end gap-3">
           <button

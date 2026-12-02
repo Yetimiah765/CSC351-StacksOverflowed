@@ -26,9 +26,14 @@ export default function DeleteAccountDialog({
 }) {
   const titleId = useId();
   const cancelButton = useRef<HTMLButtonElement>(null);
+  // Back to the button that opened it when it closes (SRS-NFR-109), read as
+  // it first draws, before Cancel takes the focus.
+  const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
 
   useEffect(() => {
+    const back = opener.current;
     cancelButton.current?.focus();
+    return () => back?.focus();
   }, []);
 
   useEffect(() => {
@@ -63,9 +68,8 @@ export default function DeleteAccountDialog({
 
         {children ? <div className="mt-4">{children}</div> : null}
 
-        {error ? (
-          <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p>
-        ) : null}
+        {/* Read out as it appears (SRS-NFR-109): the region is always there. */}
+        <div role="alert">{error ? <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p> : null}</div>
         {error && errorLink ? <div className="mt-3">{errorLink}</div> : null}
 
         <div className="mt-6 flex justify-end gap-3">

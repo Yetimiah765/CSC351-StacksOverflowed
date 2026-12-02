@@ -119,6 +119,18 @@ describe('The profile\'s pop-ups and the focus (SRS-NFR-109)', () => {
     expect(source).toContain("const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));");
   });
 
+  it('keep the focus on Save or Delete while it works, marked busy rather than disabled', () => {
+    const saving = renderToStaticMarkup(
+      createElement(EditDialog, { title: 'Edit username', saving: true, saveDisabled: false, error: '', onSave: noop, onCancel: noop, children: null })
+    );
+    expect(saving).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Saving…<\/button>/);
+    const deleting = renderToStaticMarkup(createElement(DeleteAccountDialog, { deleting: true, error: '', onConfirm: noop, onCancel: noop }));
+    expect(deleting).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Deleting…<\/button>/);
+    // A busy button does nothing: the forms ignore it.
+    expect(read('components/profile/EditDialog.tsx')).toContain('if (!saveDisabled && !saving) onSave();');
+    expect(read('components/profile/DeleteAccountDialog.tsx')).toContain('if (!confirmDisabled && !deleting) onConfirm();');
+  });
+
   it('start the name and username pop-ups in their box', () => {
     expect(read('components/profile/TextFieldEditor.tsx')).toMatch(/inputRef\.current\?\.focus\(\);\s*inputRef\.current\?\.select\(\);/);
   });

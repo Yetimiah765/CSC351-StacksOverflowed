@@ -81,10 +81,15 @@ export default function EditDialog({
           >
             Cancel
           </button>
+          {/* While saving it's only marked busy (aria-disabled; the form
+              ignores it), not disabled: disabling the button that has the
+              focus drops the focus, and VoiceOver then talked over the error
+              that followed (SRS-NFR-109). */}
           <button
             type="submit"
-            disabled={saveDisabled || saving}
-            className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={saveDisabled}
+            aria-disabled={saving || undefined}
+            className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

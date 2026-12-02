@@ -92,10 +92,15 @@ export default function DeleteAccountDialog({
           >
             Cancel
           </button>
+          {/* While deleting it's only marked busy (aria-disabled; the form
+              ignores it), not disabled: disabling the button that has the
+              focus drops the focus, and VoiceOver then sometimes talked over
+              "Incorrect password." (SRS-NFR-109). */}
           <button
             type="submit"
-            disabled={confirmDisabled || deleting}
-            className="rounded-xl bg-red-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={confirmDisabled}
+            aria-disabled={deleting || undefined}
+            className="rounded-xl bg-red-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
           >
             {deleting ? 'Deleting…' : 'Delete my account'}
           </button>

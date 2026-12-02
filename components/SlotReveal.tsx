@@ -228,7 +228,14 @@ export default function SlotReveal({
             reward away and the pop-up doesn't change size. */}
         <div className="mt-5 flex min-h-[4.5rem] flex-col items-center justify-center">
           {done ? (
-            <div ref={resultRef} tabIndex={-1} className="animate-box-reveal outline-none">
+            // One label for the whole result: VoiceOver read only its first line.
+            <div
+              ref={resultRef}
+              tabIndex={-1}
+              role="group"
+              aria-label={`+${reward.toLocaleString('en-US')} coins. Added to your balance.`}
+              className="animate-box-reveal outline-none"
+            >
               <p className="text-4xl font-bold text-amber-300">+{reward.toLocaleString('en-US')} coins</p>
               <p className="mt-1 text-sm text-slate-300">Added to your balance.</p>
             </div>

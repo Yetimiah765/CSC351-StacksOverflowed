@@ -38,7 +38,8 @@ describe('The shop\'s pop-ups and VoiceOver (SRS-NFR-109)', () => {
     for (const path of ['components/SlotReveal.tsx', 'components/cosmetics/BlindBoxReveal.tsx']) {
       const source = read(path);
       expect(source, path).toMatch(/if \(done\) resultRef\.current\?\.focus\(\);/);
-      expect(source, path).toMatch(/<div ref=\{resultRef\} tabIndex=\{-1\}/);
+      // One label for all of it: VoiceOver read only the first line of a result without one.
+      expect(source, path).toMatch(/ref=\{resultRef\}\s*tabIndex=\{-1\}\s*role="group"\s*aria-label=/);
       expect(source, path).not.toContain('aria-live');
     }
   });
@@ -88,6 +89,19 @@ describe('The shop\'s pop-ups and VoiceOver (SRS-NFR-109)', () => {
 
   it('reads out a Daily Login Box error through a region that is always there', () => {
     expect(read('components/DailyLoginBox.tsx')).toMatch(/<div role="alert">\s*\{error \|\| loadError \? \(/);
+  });
+});
+
+describe('What the results say (SRS-NFR-109)', () => {
+  it('reads the Daily Login Box\'s whole result, not just "+N coins"', () => {
+    expect(read('components/SlotReveal.tsx')).toContain("aria-label={`+${reward.toLocaleString('en-US')} coins. Added to your balance.`}");
+  });
+
+  it('reads a blind box\'s whole result, refund and all', () => {
+    const reveal = read('components/cosmetics/BlindBoxReveal.tsx');
+    expect(reveal).toContain("`Duplicate: you already own this one. +${result.refund.toLocaleString('en-US')} coins refunded.`");
+    expect(reveal).toContain("'New! Added to your collection.'");
+    expect(reveal).toContain("holographic ? 'Holographic!' : ''");
   });
 });
 

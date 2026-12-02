@@ -15,6 +15,13 @@ import { useEffect, useRef, type RefObject } from 'react';
 // inert would cover the pop-up too). Something added later, like the login
 // expiry warning (SRS-105.8), isn't, so it can still be answered.
 
+// How long a closing pop-up waits before giving the focus back (see below).
+export const RETURN_FOCUS_DELAY_MS = 100;
+
+// Where a closing pop-up is giving the focus back to, until it has: a pop-up
+// that replaces it (the reveal after the confirmation) goes back there too.
+let handingBackTo: HTMLElement | null = null;
+
 export function useModalDialog(dialog: RefObject<HTMLElement>) {
   // What opened it (a pencil, a Buy button), read as it first draws, before a field inside
   // takes the focus.
@@ -22,16 +29,22 @@ export function useModalDialog(dialog: RefObject<HTMLElement>) {
 
   useEffect(() => {
     const self = dialog.current;
-    // If what opened it has already gone (a pop-up that replaced another,
-    // like the shop's reveal after its confirmation, or after Buy again),
-    // go back to wherever the closing one put the focus instead.
-    const back = returnTarget(opener.current, document.activeElement as HTMLElement | null, self);
+    const back = returnTarget(opener.current, handingBackTo ?? (document.activeElement as HTMLElement | null), self);
     const madeInert = makeInertAround(self, document.body);
     return () => {
-      // The page first, then the focus back to what opened the pop-up (an
-      // inert element can't take it), so the player carries on from there.
+      // The page first (an inert element can't take the focus), then, a
+      // moment later, the focus back to what opened the pop-up, so the player
+      // carries on from there. Not at once: Safari rebuilds what VoiceOver
+      // sees of the page once it's no longer inert, and VoiceOver highlighted
+      // a button focused before that but didn't say it (the VoiceOver pass).
       for (const element of madeInert) element.inert = false;
-      back?.focus();
+      if (!back) return;
+      handingBackTo = back;
+      window.setTimeout(() => {
+        if (handingBackTo === back) handingBackTo = null;
+        // Does nothing if another pop-up has made it inert meanwhile.
+        back.focus();
+      }, RETURN_FOCUS_DELAY_MS);
     };
   }, [dialog]);
 }
@@ -56,8 +69,9 @@ export function makeInertAround(node: Element | null, top: Element): HTMLElement
 
 /**
  * Where the focus goes back to when a pop-up closes: what opened it, or, if
- * that's gone from the page by the time the pop-up is up, wherever the focus
- * is then, unless that's inside the pop-up itself.
+ * that's gone from the page by the time the pop-up is up, where the pop-up it
+ * replaced is giving the focus back to (or wherever the focus is), unless
+ * that's inside the pop-up itself.
  */
 export function returnTarget(opener: HTMLElement | null, focused: HTMLElement | null, self: HTMLElement | null): HTMLElement | null {
   if (opener?.isConnected) return opener;

@@ -137,7 +137,23 @@ export default function BlindBoxReveal({
         {/* Sized but empty until the reel stops, so nothing gives the result away. */}
         <div className="mt-5 flex min-h-[5.5rem] flex-col items-center justify-center">
           {done ? (
-            <div ref={resultRef} tabIndex={-1} className="animate-box-reveal outline-none">
+            // One label for the whole result: VoiceOver read only the first
+            // line of the Daily Login Box's (SRS-NFR-109).
+            <div
+              ref={resultRef}
+              tabIndex={-1}
+              role="group"
+              aria-label={[
+                holographic ? 'Holographic!' : '',
+                `${result.cosmetic.name}.`,
+                result.wasDuplicate
+                  ? `Duplicate: you already own this one. +${result.refund.toLocaleString('en-US')} coins refunded.`
+                  : 'New! Added to your collection.',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              className="animate-box-reveal outline-none"
+            >
               {holographic ? (
                 <p className="bg-gradient-to-r from-pink-300 via-amber-200 to-cyan-300 bg-clip-text text-sm font-bold uppercase tracking-[0.3em] text-transparent">
                   Holographic!

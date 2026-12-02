@@ -114,7 +114,9 @@ describe('The profile\'s pop-ups and the focus (SRS-NFR-109)', () => {
 
   it('undoes it before giving the focus back, since an inert pencil can\'t take it', () => {
     const source = read('components/useModalDialog.ts');
-    expect(source).toMatch(/for \(const element of madeInert\) element\.inert = false;\s*back\?\.focus\(\);/);
+    // ...and only a moment later, once Safari has caught up, or VoiceOver
+    // highlights the pencil without saying it (found on the shop's Spin).
+    expect(source).toMatch(/for \(const element of madeInert\) element\.inert = false;[\s\S]*?window\.setTimeout\(\(\) => \{[\s\S]*?back\.focus\(\);\s*\}, RETURN_FOCUS_DELAY_MS\);/);
     // What opened it is noted while drawing, before the field inside takes the focus.
     expect(source).toContain("const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));");
   });

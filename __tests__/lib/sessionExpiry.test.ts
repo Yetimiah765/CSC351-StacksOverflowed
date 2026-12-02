@@ -35,7 +35,8 @@ describe('session expiry (SRS-105.7)', () => {
   it('tells each tab to sign the player out once the login has ended', () => {
     const ends = '2026-11-21T15:00:00.000Z';
     const at = (iso: string) => Date.parse(iso);
-    expect(sessionAction('tok', ends, at('2026-11-21T14:59:59Z'))).toBe('wait');
+    expect(sessionAction('tok', ends, at('2026-11-21T14:57:59Z'))).toBe('wait');
+    expect(sessionAction('tok', ends, at('2026-11-21T14:59:59Z'))).toBe('warn');
     expect(sessionAction('tok', ends, at('2026-11-21T15:00:00Z'))).toBe('sign-out');
     // Nothing to do for a guest, or a login with no known end.
     expect(sessionAction(null, ends, at('2026-11-21T16:00:00Z'))).toBe('none');

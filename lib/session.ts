@@ -1,15 +1,15 @@
 // How long a login lasts (SRS-105.7), shared by the server, which refuses an
-// older session, and the browser, which signs the player out in every open
-// tab when it ends. Kept free of Node-only imports.
+// older session, and the browser, which signs the player out of the tab when
+// it ends. Kept free of Node-only imports.
 
 export const SESSION_HOURS = 3;
 export const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
 
-// SRS-105.8: how long before the end every tab warns the player and offers to
+// SRS-105.8: how long before the end the tab warns the player and offers to
 // keep them logged in (WCAG 2.2.1 asks for at least 20 seconds).
 export const SESSION_WARNING_MS = 2 * 60 * 1000;
 
-// localStorage: when this browser's login ends (an ISO time, from login).
+// sessionStorage: when this tab's login ends (an ISO time, from login; lib/playerToken.ts).
 export const SESSION_EXPIRES_KEY = 'player_token_expires_at';
 // sessionStorage: set when a login has just expired, so the login form can say so.
 export const SESSION_EXPIRED_KEY = 'session-expired';

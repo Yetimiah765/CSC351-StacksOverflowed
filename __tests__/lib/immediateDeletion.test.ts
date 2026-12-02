@@ -75,7 +75,7 @@ describe('Immediate deletion (SRS-106.6)', () => {
     // After a successful deleteAccount(), in this order: forget the login,
     // ask the home page to show them walking out (SRS-105.6), go home.
     const success = confirm.slice(confirm.lastIndexOf('return;'));
-    const steps = ["localStorage.removeItem('player_token')", 'askToWalkOut()', "router.push('/')"].map((step) => success.indexOf(step));
+    const steps = ['forgetPlayerToken()', 'askToWalkOut()', "router.push('/')"].map((step) => success.indexOf(step));
     expect(steps.every((at) => at > 0)).toBe(true);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
   });

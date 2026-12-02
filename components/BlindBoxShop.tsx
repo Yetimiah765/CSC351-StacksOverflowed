@@ -7,6 +7,7 @@ import { BALANCE_CHANGED_EVENT, notifyBalanceChanged } from '../lib/balanceEvent
 import { buyAgainBlocker, COSMETIC_CATEGORIES, type Cosmetic } from '../lib/cosmetics';
 import BlindBoxReveal, { type BoxResult } from './cosmetics/BlindBoxReveal';
 import CosmeticArt from './cosmetics/CosmeticArt';
+import { getPlayerToken } from '../lib/playerToken';
 
 interface ShopBox {
   boxId: number;
@@ -92,7 +93,7 @@ export default function BlindBoxShop() {
   }, []);
 
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     load(stored).catch(() => setError(LOAD_FAILED));
   }, [load]);

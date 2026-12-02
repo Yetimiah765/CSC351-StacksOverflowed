@@ -1,15 +1,16 @@
-import { SESSION_EXPIRES_KEY } from './session';
+import { forgetPlayerToken, getPlayerToken } from './playerToken';
 
 // Logging out in the browser (SRS-105.1), from the profile's Log out button
 // or by leaving through the casino floor's doors (SRS-105.5).
 
 /**
  * Ends the session on the server too, so this token stops working
- * everywhere, then forgets it here. The local token is cleared even if that
- * request fails, so the player is always logged out of this browser.
+ * everywhere, then forgets it in this tab (SRS-103.4: the login is the
+ * tab's). The token is forgotten even if that request fails, so the player
+ * is always logged out here.
  */
 export async function logOut(): Promise<void> {
-  const token = localStorage.getItem('player_token');
+  const token = getPlayerToken();
   try {
     if (token) {
       await fetch('/api/auth/logout', {
@@ -20,8 +21,7 @@ export async function logOut(): Promise<void> {
   } catch {
     // Network failure: still log out locally below.
   }
-  localStorage.removeItem('player_token');
-  localStorage.removeItem(SESSION_EXPIRES_KEY);
+  forgetPlayerToken();
 }
 
 // Logging out on the profile, the player's then seen leaving the casino on

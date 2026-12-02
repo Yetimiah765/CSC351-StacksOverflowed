@@ -16,6 +16,7 @@ import {
   type BlackjackHistoryEntry,
   type BlackjackMove,
 } from "../../lib/blackjack";
+import { forgetPlayerToken, getPlayerToken } from "../../lib/playerToken";
 
 // The blackjack room (SRS-901 - SRS-908). The server deals and plays every
 // hand (app/api/blackjack/), so this page only sends the bet and the
@@ -69,7 +70,7 @@ function useEquippedLooks(): EquippedLooks {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("player_token");
+    const token = getPlayerToken();
     if (!token) return;
     let cancelled = false;
     fetch("/api/cosmetics", { headers: { Authorization: `Bearer ${token}` } })
@@ -265,7 +266,7 @@ function formatPlayedAt(iso: string): string {
 }
 
 function getToken() {
-  return localStorage.getItem("player_token");
+  return getPlayerToken();
 }
 
 // Reads the player's balance the same way the nav bar does; null while
@@ -299,7 +300,7 @@ function usePlayerBalance() {
       .then(async (res) => {
         if (cancelled) return;
         if (res.status === 401) {
-          localStorage.removeItem("player_token");
+          forgetPlayerToken();
           setSignedIn(false);
           setBalance(0);
           router.replace("/login");

@@ -16,6 +16,7 @@ npm run test:shuffle  # SRS-NFR-023: 1,000,000 poker shuffles, chi-square test a
 npm run test:latency [tableId] [samples]  # SRS-NFR-017: times table-state round trips against the running poker server
 npm run test:home-load [url] [runs]  # SRS-NFR-110: times the home page's first load on an emulated 25 Mbps connection (default http://localhost:3000/, 5 runs; measure a production build)
 npm run test:a11y [url]  # SRS-NFR-109: axe-core (WCAG 2.1 A + AA) on every page, failing on any critical or serious violation; signs up a throwaway account for the logged-in pages and deletes it (tell the team before running it against the shared database)
+npm run test:browsers -- <browser> [site]  # SRS-NFR-105: walks the main flows (lib/mainFlows.ts: sign up, log in, the 3D floor, every game, the shop, profiles, log out) through the pages in chrome | chrome-previous | edge | safari, with a throwaway account it deletes; chrome-previous needs CHROME_PREVIOUS_PATH (Chrome for Testing: npx @puppeteer/browsers install chrome@<version>), safari needs Safari's Develop > Allow Remote Automation and `safaridriver --enable` once; plays for real on the site (a poker seat for seconds, small bets), and needs the .env service-role key
 ```
 
 ## Environment setup

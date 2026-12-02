@@ -1,6 +1,7 @@
 // A fresh headless Google Chrome driven over the DevTools protocol, for the
 // scripts that check the running website in a real browser
-// (scripts/homePageLoad.ts, scripts/accessibilityCheck.ts). Each launch gets
+// (scripts/homePageLoad.ts, scripts/accessibilityCheck.ts, scripts/mainFlows.ts,
+// which also runs Edge and an older Chrome through `binary`). Each launch gets
 // its own empty profile, so nothing is cached or remembered between runs.
 // Uses Node's built-in WebSocket (Node 22+, as package.json requires). Set
 // CHROME_PATH if Chrome isn't in the usual place.
@@ -33,16 +34,22 @@ export interface Chrome {
   evaluate: <T>(expression: string) => Promise<T>;
   /** Navigates and waits for the page's load event. */
   goto: (url: string) => Promise<void>;
+  /** The browser's name and version, e.g. "Chrome/157.0.8103.81". */
+  version: () => Promise<string>;
   close: () => Promise<void>;
 }
 
-/** Starts Chrome with an empty profile, `webgl` off to see what a browser without it gets. */
-export async function launchChrome({ webgl = true }: { webgl?: boolean } = {}): Promise<Chrome> {
+/**
+ * Starts Chrome with an empty profile, `webgl` off to see what a browser
+ * without it gets. `binary` runs another Chromium browser over the same
+ * protocol (Edge, an older Chrome), with `extraArgs` added to its start.
+ */
+export async function launchChrome({ webgl = true, binary, extraArgs = [] }: { webgl?: boolean; binary?: string; extraArgs?: string[] } = {}): Promise<Chrome> {
   const profile = mkdtempSync(join(tmpdir(), 'site-check-'));
   const port = 9300 + Math.floor(Math.random() * 600);
-  const args = ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1400,900', 'about:blank'];
+  const args = ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=1400,900', ...extraArgs, 'about:blank'];
   if (!webgl) args.unshift('--disable-webgl', '--disable-3d-apis');
-  const process_ = spawn(chromePath(), args, { stdio: 'ignore' });
+  const process_ = spawn(binary ?? chromePath(), args, { stdio: 'ignore' });
 
   let pageSocket: string | undefined;
   for (let i = 0; i < 100 && !pageSocket; i++) {
@@ -90,6 +97,9 @@ export async function launchChrome({ webgl = true }: { webgl?: boolean } = {}): 
       };
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? 'The page threw an error.');
       return result.value;
+    },
+    async version() {
+      return ((await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { Browser: string }).Browser;
     },
     async goto(url: string) {
       const loaded = new Promise<void>((resolve) => loads.push(resolve));

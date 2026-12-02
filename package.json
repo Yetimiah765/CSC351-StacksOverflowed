@@ -16,6 +16,7 @@
     "test:latency": "tsx scripts/pokerSyncLatency.ts",
     "test:home-load": "tsx scripts/homePageLoad.ts",
     "test:a11y": "tsx scripts/accessibilityCheck.ts",
+    "test:browsers": "tsx scripts/mainFlows.ts",
     "sync:sports": "tsx scripts/syncSports.ts"
   },
   "dependencies": {

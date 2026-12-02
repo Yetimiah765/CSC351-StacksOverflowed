@@ -3,13 +3,16 @@ import { createRequire } from 'module';
 import { join, relative, sep } from 'path';
 import * as React from 'react';
 import { createElement, type ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PauseMotionButton } from '../../components/auth/PauseMotion';
 import { BLOCKING_IMPACTS, CHECKED_PAGES, WCAG_21_AA_TAGS, judgeAccessibility, pathFor, type CheckedPage } from '../../lib/accessibility';
 
 // SRS-NFR-109: every page conforms to WCAG 2.1 AA, with zero critical or
 // serious violations in automated testing. npm run test:a11y runs the check;
 // these hold the rules it uses and that it covers every page.
+
+// Next's font loader only runs inside Next; the sign-up and login headers use Oswald.
+vi.mock('next/font/google', () => ({ Oswald: () => ({ className: 'font-oswald', style: { fontFamily: 'Oswald' } }) }));
 
 const APP = join(__dirname, '../../app');
 
@@ -121,5 +124,40 @@ describe('Pausing the sign-up and login animations (SRS-NFR-109)', () => {
     }
     expect(read('components/auth/RegisterScreen.tsx')).toContain('<CasinoMoments paused={motion.paused} />');
     expect(read('components/auth/CasinoMoments.tsx')).toMatch(/if \(!pausedRef\.current\) played \+=/);
+  });
+});
+
+describe('Reading out the sign-up and login messages (SRS-NFR-109, found with VoiceOver)', () => {
+  // VoiceOver with Safari often says nothing about a live region that arrives
+  // with its text already in it, so each form's regions are there, empty, from
+  // the first render, and a message is only put inside one.
+  // Imported here, once React is global: the screens draw some art as they load.
+  const tablet = { onClick: () => {} };
+  const login = async () => {
+    const { default: LoginScreen } = await import('../../components/auth/LoginScreen');
+    return renderToStaticMarkup(createElement(LoginScreen, { onLoggedIn: () => {}, signUp: tablet, onTablet: true }));
+  };
+  const signUp = async () => {
+    const { default: RegisterScreen } = await import('../../components/auth/RegisterScreen');
+    return renderToStaticMarkup(createElement(RegisterScreen, { onRegistered: () => {}, logIn: tablet, onTablet: true }));
+  };
+
+  it('has the login form\'s notice and error regions on the page before there is anything to say', async () => {
+    const html = await login();
+    expect(html).toContain('<div role="status"></div>');
+    expect(html).toContain('<div role="alert"></div>');
+  });
+
+  it('has sign-up\'s "don\'t match" and error regions on the page too (its errors had none)', async () => {
+    const html = await signUp();
+    expect(html).toContain('<span role="status"></span>');
+    expect(html).toContain('<div role="alert"></div>');
+  });
+
+  it('puts the messages inside those regions, never a region of their own', () => {
+    for (const path of ['components/auth/LoginScreen.tsx', 'components/auth/RegisterScreen.tsx']) {
+      const source = readFileSync(join(__dirname, '../..', path), 'utf8');
+      expect(source, path).not.toMatch(/\? \(?\s*<[a-z]+ (role|aria-live)=/);
+    }
   });
 });

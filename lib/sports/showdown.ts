@@ -266,6 +266,10 @@ export type ShowdownTeam = {
   // SRS-213.1: coins wagered on this team, and by how many players.
   total: number;
   players: number;
+  // The remaining players' part of total: if this team wins, they share the
+  // whole pool in proportion to it. Less than total only when an account
+  // that backed it was deleted before it settled (SRS-106.11).
+  backing: number;
 };
 
 export type Showdown = {
@@ -315,7 +319,9 @@ type ShowdownRow = {
   } | null;
 };
 
-type EntryRow = { public_bet_id: number; player_id: number; team_id: number; amount: number | string; payout: number | string | null };
+// player_id is null for an entry whose account was deleted before the Showdown
+// settled: its stake stays in the pool, but it's no one's (SRS-106.11).
+type EntryRow = { public_bet_id: number; player_id: number | null; team_id: number; amount: number | string; payout: number | string | null };
 
 const SHOWDOWN_SELECT = `
   public_bet_id, event_id, outcome, winning_team_id, settled_at,
@@ -334,9 +340,13 @@ export function toShowdown(row: ShowdownRow, entries: EntryRow[], playerId: numb
   const event = row.event;
   if (!event) return null;
 
+  // A side's coins include a deleted account's stake, which stays in the pool;
+  // its players and backing don't include that account (SRS-106.11).
   const team = (id: number, name: string | undefined): ShowdownTeam => {
     const side = entries.filter((e) => e.team_id === id);
-    return { id, name: name ?? 'TBD', total: side.reduce((sum, e) => sum + Number(e.amount), 0), players: side.length };
+    const remaining = side.filter((e) => e.player_id !== null);
+    const sum = (rows: EntryRow[]) => rows.reduce((total, e) => total + Number(e.amount), 0);
+    return { id, name: name ?? 'TBD', total: sum(side), players: remaining.length, backing: sum(remaining) };
   };
   const home = team(event.home_team_id, event.home?.team_name);
   const away = team(event.away_team_id, event.away?.team_name);
@@ -366,7 +376,7 @@ export function toShowdown(row: ShowdownRow, entries: EntryRow[], playerId: numb
         ? {
             teamId: own.team_id,
             amount: Number(own.amount),
-            projectedPayout: projectedPayout(Number(own.amount), mineTeam.total, pool),
+            projectedPayout: projectedPayout(Number(own.amount), mineTeam.backing, pool),
             payout: own.payout === null ? null : Number(own.payout),
           }
         : null,

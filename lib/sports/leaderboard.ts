@@ -200,7 +200,8 @@ type WagerRow = {
 type ShowdownRow = {
   settled_at: string;
   event: GameRow;
-  entries: { player_id: number; team_id: number; amount: number; payout: number | null }[];
+  // player_id is null for a deleted account's entry, kept in its pool (SRS-106.11).
+  entries: { player_id: number | null; team_id: number; amount: number; payout: number | null }[];
 };
 
 function gameName(event: GameRow): string {
@@ -278,6 +279,8 @@ export async function loadDecidedBets(supabase: SupabaseClient, week: Leaderboar
   for (const showdown of showdowns as unknown as ShowdownRow[]) {
     if (!playedInWeek(showdown.event?.start_time, week)) continue;
     for (const entry of showdown.entries ?? []) {
+      // A deleted account's entry is no one's to rank (SRS-106.11).
+      if (entry.player_id === null) continue;
       const team = entry.team_id === showdown.event?.home_team_id ? showdown.event?.home : showdown.event?.away;
       bets.push({
         playerId: entry.player_id,

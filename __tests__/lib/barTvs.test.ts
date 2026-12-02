@@ -14,8 +14,8 @@ function showdown(overrides: Partial<Showdown>): Showdown {
     status: 'Upcoming',
     homeScore: null,
     awayScore: null,
-    home: { id: 1, name: 'Kansas City Chiefs', total: 1200, players: 3 },
-    away: { id: 2, name: 'Buffalo Bills', total: 800, players: 1 },
+    home: { id: 1, name: 'Kansas City Chiefs', total: 1200, players: 3, backing: 1200 },
+    away: { id: 2, name: 'Buffalo Bills', total: 800, players: 1, backing: 800 },
     pool: 2000,
     open: true,
     outcome: 'Pending',
@@ -52,8 +52,8 @@ describe("the bar's TVs", () => {
   it("falls back to initials and a stock colour for a team it doesn't know, and a near-black team's second colour", () => {
     const [game] = showdownTvGames([
       showdown({
-        home: { id: 1, name: 'Springfield Isotopes', total: 0, players: 0 },
-        away: { id: 2, name: 'Las Vegas Raiders', total: 0, players: 0 },
+        home: { id: 1, name: 'Springfield Isotopes', total: 0, players: 0, backing: 0 },
+        away: { id: 2, name: 'Las Vegas Raiders', total: 0, players: 0, backing: 0 },
       }),
     ]);
     expect(game!.home.short).toBe('SI');

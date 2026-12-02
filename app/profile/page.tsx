@@ -17,7 +17,7 @@ import { deleteAccount } from '../../lib/deleteAccount';
 import { askToWalkOut, logOut } from '../../lib/logOut';
 import { publicProfilePath } from '../../lib/publicProfile';
 import type { Cosmetic, CosmeticCategory } from '../../lib/cosmetics';
-import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
+import { forgetPlayerToken, forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 interface Profile {
   playerId: number;
@@ -87,7 +87,7 @@ export default function ProfilePage() {
     // The session ended elsewhere (a newer login, SRS-103.5), so this
     // browser is no longer logged in.
     if (res.status === 401) {
-      forgetPlayerToken();
+      forgetRefusedLogin();
       router.replace('/login');
       return;
     }
@@ -216,7 +216,7 @@ export default function ProfilePage() {
     if (!result.ok) {
       setDeleting(false);
       if (result.expired) {
-        forgetPlayerToken();
+        forgetRefusedLogin();
         router.replace('/login');
         return;
       }

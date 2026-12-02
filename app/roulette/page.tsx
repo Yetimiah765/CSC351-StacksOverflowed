@@ -21,7 +21,7 @@ import {
   type PocketColor,
   type TableBet,
 } from '../../lib/roulette/bets';
-import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 type PendingBet = TableBet;
 
@@ -126,7 +126,7 @@ export default function RoulettePage() {
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${playerToken}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           router.replace('/login');
           return;
         }
@@ -197,7 +197,7 @@ export default function RoulettePage() {
       });
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
-        forgetPlayerToken();
+        forgetRefusedLogin();
         router.replace('/login');
         return;
       }

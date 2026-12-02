@@ -16,7 +16,7 @@ import {
   type BlackjackHistoryEntry,
   type BlackjackMove,
 } from "../../lib/blackjack";
-import { forgetPlayerToken, getPlayerToken } from "../../lib/playerToken";
+import { forgetRefusedLogin, getPlayerToken } from "../../lib/playerToken";
 
 // The blackjack room (SRS-901 - SRS-908). The server deals and plays every
 // hand (app/api/blackjack/), so this page only sends the bet and the
@@ -300,7 +300,7 @@ function usePlayerBalance() {
       .then(async (res) => {
         if (cancelled) return;
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           setSignedIn(false);
           setBalance(0);
           router.replace("/login");

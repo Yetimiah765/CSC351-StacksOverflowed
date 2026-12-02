@@ -11,7 +11,7 @@ import { getSupabaseBrowserClient } from '../../../lib/supabase';
 import { SHOWDOWN_CHANNEL_NAME, SHOWDOWN_EVENT_CHANGED } from '../../../lib/sports/showdownRealtime';
 import { LogoNotice, SPORT_ICONS, StatusBadge, formatDateTime, startsIn, teamColor } from '../../../components/sports/shared';
 import { ShowdownArena } from '../../../components/sports/ShowdownArena';
-import { forgetPlayerToken, getPlayerToken } from '../../../lib/playerToken';
+import { forgetRefusedLogin, getPlayerToken } from '../../../lib/playerToken';
 
 // Pools update live over Realtime (useShowdownLive). These regular checks are
 // the backup: often when the live connection is down, rarely when it's up.
@@ -492,7 +492,7 @@ export default function ShowdownPage() {
       .then((res) => {
         // A session that has run out: log in again (SRS-108.3).
         if (res.status === 401) {
-          forgetPlayerToken();
+          forgetRefusedLogin();
           router.replace('/login');
           return null;
         }

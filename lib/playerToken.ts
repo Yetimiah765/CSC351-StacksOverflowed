@@ -12,6 +12,10 @@ import { SESSION_EXPIRES_KEY } from './session';
 // was still logged in).
 
 export const TOKEN_KEY = 'player_token';
+// SRS-103.6: a random name for this tab's login, made at login, which a
+// duplicated tab copies with the rest of the tab's storage. Tabs compare it
+// (not the token, which never leaves the tab) to find a copy.
+export const LOGIN_ID_KEY = 'player_login_id';
 
 /** This tab's login token, or null for a guest (or if storage is blocked). */
 export function getPlayerToken(): string | null {
@@ -26,6 +30,7 @@ export function getPlayerToken(): string | null {
 export function savePlayerLogin(token: string, expiresAt?: string | null): void {
   try {
     sessionStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(LOGIN_ID_KEY, newLoginId());
     if (expiresAt) sessionStorage.setItem(SESSION_EXPIRES_KEY, expiresAt);
     else sessionStorage.removeItem(SESSION_EXPIRES_KEY);
   } catch {
@@ -37,10 +42,30 @@ export function savePlayerLogin(token: string, expiresAt?: string | null): void 
 export function forgetPlayerToken(): void {
   try {
     sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(LOGIN_ID_KEY);
     sessionStorage.removeItem(SESSION_EXPIRES_KEY);
   } catch {
     // Nothing to clear.
   }
+}
+
+/** This tab's login's name (SRS-103.6), made now for a login from before there were names. */
+export function getLoginId(): string | null {
+  try {
+    if (!sessionStorage.getItem(TOKEN_KEY)) return null;
+    let id = sessionStorage.getItem(LOGIN_ID_KEY);
+    if (!id) {
+      id = newLoginId();
+      sessionStorage.setItem(LOGIN_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function newLoginId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 }
 
 /** When this tab's login ends (an ISO time), if known. */

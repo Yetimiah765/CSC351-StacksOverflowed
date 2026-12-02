@@ -7,7 +7,7 @@ import PokerWinHeader from './PokerWinHeader';
 import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
 import { type LoginLock, UNLOCKED_TEXT, lockFromReply, sameAccount } from '../../lib/loginLock';
 import { savePlayerLogin } from '../../lib/playerToken';
-import { LOGIN_REPLACED_KEY, REPLACED_NOTICE, SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
+import { CLOSED_NOTICE, LOGIN_CLOSED_KEY, LOGIN_REPLACED_KEY, REPLACED_NOTICE, SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
 // tablet (SRS-103.13), which differ only in what its links do, what happens
@@ -52,6 +52,10 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
       } else if (sessionStorage.getItem(LOGIN_REPLACED_KEY) === '1') {
         sessionStorage.removeItem(LOGIN_REPLACED_KEY);
         setNotice(REPLACED_NOTICE);
+      } else if (sessionStorage.getItem(LOGIN_CLOSED_KEY) === '1') {
+        // SRS-105.2: the server heard this tab close, or stop checking in.
+        sessionStorage.removeItem(LOGIN_CLOSED_KEY);
+        setNotice(CLOSED_NOTICE);
       }
     } catch {
       // Storage blocked: no notice, the form still works.

@@ -8,9 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 function makeTableMock() {
   const builder = {
     select: vi.fn(() => builder),
+    // SRS-105.2: a live check-in is noted; awaiting the chain gives updateResult.
+    update: vi.fn(() => ({ eq: vi.fn(() => Promise.resolve(builder.updateResult)) })),
     eq: vi.fn(() => builder),
     maybeSingle: vi.fn(() => Promise.resolve(builder.result)),
     result: { data: null as unknown, error: null as unknown },
+    updateResult: { error: null as unknown },
   };
   return builder;
 }
@@ -72,7 +75,7 @@ describe('Replacement login: the earlier tab finds out (SRS-103.5)', () => {
     expect(tab).toMatch(/visibilityState === 'visible'\) beat\(\)/);
     expect(tab).toContain('if (res.status !== 401) return;');
     // Then: forget the login, say why, and go to the login form.
-    expect(tab).toMatch(/forgetPlayerToken\(\);[\s\S]*?reason === 'expired' \? SESSION_EXPIRED_KEY : LOGIN_REPLACED_KEY[\s\S]*?window\.location\.assign\('\/login'\)/);
+    expect(tab).toMatch(/forgetPlayerToken\(\);[\s\S]*?reason === 'expired' \? SESSION_EXPIRED_KEY : [\s\S]*?LOGIN_REPLACED_KEY[\s\S]*?window\.location\.assign\('\/login'\)/);
   });
 
   it('tells the player why on the login form', () => {

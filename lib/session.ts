@@ -22,6 +22,21 @@ export const REPLACED_NOTICE = 'Your account was logged in from another tab or d
 // account's (LoginHeartbeat, POST /api/auth/heartbeat).
 export const HEARTBEAT_MS = 30 * 1000;
 
+// SRS-105.2: closing the tab a login belongs to ends it. The tab says so as
+// it closes (POST /api/auth/closing), and the login ends CLOSE_GRACE_MS
+// later unless the page comes straight back and checks in (a reload, or
+// going to another of the site's pages the long way). A tab that stops
+// checking in without saying it's closing (a crash, the computer switched
+// off) ends SILENCE_MS after its last check-in: long enough for a tab the
+// browser has put in the background, which checks in less often.
+export const CLOSE_GRACE_MS = 15 * 1000;
+export const SILENCE_MS = 15 * 60 * 1000;
+
+// sessionStorage: set when this tab's login ended because the server heard
+// it close or stop checking in (SRS-105.2), so the login form can say so.
+export const LOGIN_CLOSED_KEY = 'login-closed';
+export const CLOSED_NOTICE = 'Your login ended because this tab was closed or stopped checking in for a while. Log in again.';
+
 /** Whether a session that started at `startedAt` has run out. */
 export function sessionExpired(startedAt: string | number | Date, now: number = Date.now()): boolean {
   const started = new Date(startedAt).getTime();

@@ -1088,6 +1088,10 @@ flowchart LR
 
 *Traces to: UR-104*
 
+**SRS-104.9, JO, Lockout countdown.** While an account is locked (SRS-104.8), the login form shall show the time the lock ends and how long is left, counting down every second, and shall not let the player try to log in to that account until the countdown reaches zero, when it shall tell them they can try again. A screen reader shall announce the lock once, not every second.
+
+*Traces to: UR-104*
+
 ### UR-105, JO – Log Out
 
 *User story: As a logged-in player, I want to manually log out of my account and have my login session end when I close the website tab, so that my account is not automatically accessible when I reopen the website.*

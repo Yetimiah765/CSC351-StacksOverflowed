@@ -157,7 +157,8 @@ describe('Reading out the sign-up and login messages (SRS-NFR-109, found with Vo
   it('puts the messages inside those regions, never a region of their own', () => {
     for (const path of ['components/auth/LoginScreen.tsx', 'components/auth/RegisterScreen.tsx']) {
       const source = readFileSync(join(__dirname, '../..', path), 'utf8');
-      expect(source, path).not.toMatch(/\? \(?\s*<[a-z]+ (role|aria-live)=/);
+      // (SRS-104.9's countdown is a timer, which nothing reads out as it changes.)
+      expect(source, path).not.toMatch(/\? \(?\s*<[a-z]+ (role="(alert|status)"|aria-live="(polite|assertive)")/);
     }
   });
 });

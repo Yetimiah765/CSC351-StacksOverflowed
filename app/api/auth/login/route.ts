@@ -73,6 +73,9 @@ export async function POST(request: Request) {
     // SRS-104.8: after 5 wrong passwords in a row the account is locked for
     // 15 minutes, even to the right one, so nobody can keep guessing. An
     // attempt while locked isn't checked or counted.
+    // SRS-104.9: a locked reply also says how long is left (msRemaining),
+    // worked out here so the form's countdown doesn't depend on the browser's
+    // clock, and whether this attempt is the one that locked it (lockedNow).
     const { data: attempts } = await supabase
       .from('login_attempts')
       .select('locked_until')
@@ -80,7 +83,10 @@ export async function POST(request: Request) {
       .maybeSingle();
     const lockedFor = attempts?.locked_until ? Date.parse(attempts.locked_until) - Date.now() : 0;
     if (lockedFor > 0) {
-      return Response.json({ error: lockedMessage(lockedFor), lockedUntil: attempts!.locked_until }, { status: 429 });
+      return Response.json(
+        { error: lockedMessage(lockedFor), lockedUntil: attempts!.locked_until, msRemaining: lockedFor, lockedNow: false },
+        { status: 429 }
+      );
     }
 
     // SRS-104.6: verify against the stored hash rather than plaintext.
@@ -99,10 +105,13 @@ export async function POST(request: Request) {
     if (!passwordMatches) {
       const result = recorded as { status: string; locked_until?: string } | null;
       if (result?.status === 'locked') {
+        const until = result.locked_until ? Date.parse(result.locked_until) - Date.now() : NaN;
         return Response.json(
           {
             error: `Incorrect password. That's ${MAX_LOGIN_FAILURES} wrong passwords in a row, so this account is locked for ${LOGIN_LOCK_MINUTES} minutes.`,
             lockedUntil: result.locked_until,
+            msRemaining: until > 0 ? until : LOGIN_LOCK_MINUTES * 60_000,
+            lockedNow: true,
           },
           { status: 429 }
         );

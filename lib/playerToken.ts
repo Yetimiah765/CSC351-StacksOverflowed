@@ -60,3 +60,27 @@ export function setLoginEnd(expiresAt: string): void {
     // Storage blocked: the server still decides when the login ends.
   }
 }
+
+/**
+ * SRS-105.3: ends and forgets a login an older version of the site kept in
+ * localStorage, which every tab shared and which outlived the browser, so
+ * reopening the site never picks it up again. It's removed from this
+ * browser, then its session is logged out on the server (if it's still the
+ * account's; a newer login has replaced it otherwise).
+ */
+export async function endOldSharedLogin(): Promise<void> {
+  let oldToken: string | null = null;
+  try {
+    oldToken = localStorage.getItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(SESSION_EXPIRES_KEY);
+  } catch {
+    return;
+  }
+  if (!oldToken) return;
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${oldToken}` }, keepalive: true });
+  } catch {
+    // Not reached: the old session still runs out by itself (SRS-105.7).
+  }
+}

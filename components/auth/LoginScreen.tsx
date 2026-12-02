@@ -7,7 +7,7 @@ import PokerWinHeader from './PokerWinHeader';
 import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
 import { type LoginLock, UNLOCKED_TEXT, lockFromReply, sameAccount } from '../../lib/loginLock';
 import { savePlayerLogin } from '../../lib/playerToken';
-import { SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
+import { LOGIN_REPLACED_KEY, REPLACED_NOTICE, SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
 // tablet (SRS-103.13), which differ only in what its links do, what happens
@@ -43,11 +43,16 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
   const lockedHere = lock !== null && sameAccount(username, lock.account);
 
   // SRS-105.7: sent here because the login ran out.
+  // SRS-103.5: sent here because the account logged in from another tab or device.
   useEffect(() => {
     try {
-      if (sessionStorage.getItem(SESSION_EXPIRED_KEY) !== '1') return;
-      sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-      setNotice('Your login has expired. Log in again.');
+      if (sessionStorage.getItem(SESSION_EXPIRED_KEY) === '1') {
+        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+        setNotice('Your login has expired. Log in again.');
+      } else if (sessionStorage.getItem(LOGIN_REPLACED_KEY) === '1') {
+        sessionStorage.removeItem(LOGIN_REPLACED_KEY);
+        setNotice(REPLACED_NOTICE);
+      }
     } catch {
       // Storage blocked: no notice, the form still works.
     }

@@ -139,22 +139,39 @@ export function isAtLeast21(birthday: string, now: Date = new Date()): boolean {
  * token is missing, unknown, or its session is over 3 hours old (SRS-105.7). Used by every route that requires a
  * logged-in player (profile, avatar, and future player-scoped routes).
  */
+/**
+ * Where a login stands (SRS-103.5, SRS-105.7): live (with its player), ended
+ * (no longer the account's login: logged out, replaced by a newer login, or
+ * the account deleted; or run out), or not known because the database
+ * couldn't be asked. Only "live" lets a request through; the difference
+ * between the others is what the browser tells the player.
+ */
+export type SessionStatus =
+  | { status: 'live'; playerId: number }
+  | { status: 'ended'; reason: 'expired' | 'replaced' }
+  | { status: 'error' };
+
+export async function sessionStatus(supabase: SupabaseClient, token: string): Promise<SessionStatus> {
+  const { data, error } = await supabase
+    .from('player_sessions')
+    .select('player_id, created_at')
+    .eq('token_hash', hashSessionToken(token))
+    .maybeSingle();
+
+  if (error) return { status: 'error' };
+  // One session per account: a newer login overwrote this one's row (SRS-103.5).
+  if (!data) return { status: 'ended', reason: 'replaced' };
+  // SRS-105.7: a login lasts 3 hours from when it started.
+  if (data.created_at && sessionExpired(data.created_at)) return { status: 'ended', reason: 'expired' };
+  return { status: 'live', playerId: data.player_id as number };
+}
+
 export async function getPlayerIdForToken(
   supabase: SupabaseClient,
   token: string
 ): Promise<number | null> {
-  const tokenHash = hashSessionToken(token);
-
-  const { data, error } = await supabase
-    .from('player_sessions')
-    .select('player_id, created_at')
-    .eq('token_hash', tokenHash)
-    .maybeSingle();
-
-  if (error || !data) return null;
-  // SRS-105.7: a login lasts 3 hours from when it started.
-  if (data.created_at && sessionExpired(data.created_at)) return null;
-  return data.player_id as number;
+  const session = await sessionStatus(supabase, token);
+  return session.status === 'live' ? session.playerId : null;
 }
 
 export function getBearerToken(request: Request): string | null {

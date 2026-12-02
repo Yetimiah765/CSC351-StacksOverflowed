@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { forgetPlayerToken, getPlayerToken } from '../lib/playerToken';
+import { endOldSharedLogin, forgetPlayerToken, getPlayerToken } from '../lib/playerToken';
 import { HEARTBEAT_MS, LOGIN_CLOSED_KEY, LOGIN_REPLACED_KEY, SESSION_EXPIRED_KEY } from '../lib/session';
 
 // SRS-103.5: when the account logs in from another tab or device, the newer
@@ -19,6 +19,9 @@ import { HEARTBEAT_MS, LOGIN_CLOSED_KEY, LOGIN_REPLACED_KEY, SESSION_EXPIRED_KEY
 export default function LoginHeartbeat() {
   useEffect(() => {
     let leaving = false;
+    // SRS-105.3: a login kept by an older version of the site, in storage
+    // every tab shared and that outlived the browser, is ended, not reused.
+    endOldSharedLogin();
 
     const beat = async () => {
       const token = getPlayerToken();

@@ -5,7 +5,8 @@ import AuthLink, { type AuthLinkTo } from './AuthLink';
 import CardsAndChipsBackground from './CardsAndChipsBackground';
 import PokerWinHeader from './PokerWinHeader';
 import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
-import { SESSION_EXPIRED_KEY, SESSION_EXPIRES_KEY } from '../../lib/session';
+import { type LoginLock, UNLOCKED_TEXT, lockFromReply, sameAccount } from '../../lib/loginLock';
+import { SESSION_EXPIRED_KEY, SESSION_EXPIRES_KEY, formatTimeLeft } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
 // tablet (SRS-103.13), which differ only in what its links do, what happens
@@ -32,6 +33,13 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
   const [notice, setNotice] = useState('');
   const passwordRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
+  // SRS-104.9: the account locked after too many wrong passwords (SRS-104.8),
+  // counted down to the second. It applies only while that username is typed.
+  const [lock, setLock] = useState<LoginLock | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const typed = useRef(username);
+  typed.current = username;
+  const lockedHere = lock !== null && sameAccount(username, lock.account);
 
   // SRS-105.7: sent here because the login ran out.
   useEffect(() => {
@@ -53,8 +61,23 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
     passwordRef.current?.focus();
   }, [registered]);
 
+  // SRS-104.9: tick every second; at zero, unlock and say so.
+  useEffect(() => {
+    if (!lock) return;
+    const tick = () => {
+      const time = Date.now();
+      if (time < lock.endsAt) return setNow(time);
+      setLock(null);
+      if (sameAccount(typed.current, lock.account)) setNotice(UNLOCKED_TEXT);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [lock]);
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (lockedHere) return;
     setLoading(true);
     setMessage('');
     setNotice('');
@@ -74,7 +97,12 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
       if (data?.expiresAt) localStorage.setItem(SESSION_EXPIRES_KEY, data.expiresAt);
       onLoggedIn();
     } else {
-      setMessage(data.error || 'Login failed.');
+      // SRS-104.9: a lock says how long is left, so count it down.
+      const locked = response.status === 429 ? lockFromReply(data ?? {}, username, Date.now()) : null;
+      if (locked) {
+        setNow(Date.now());
+        setLock(locked);
+      } else setMessage(data.error || 'Login failed.');
       setAccountNotFound(Boolean(data?.accountNotFound));
     }
   }
@@ -131,30 +159,18 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || lockedHere}
             className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-5 text-lg font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-70 sm:col-span-2"
           >
             {loading ? 'Signing in…' : 'Log in'}
           </button>
         </form>
 
-        <div role="alert">
-          {message ? (
-            <p className="mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100">
-              {message}
-              {/* SRS-104.7: no such account, so offer to make one. */}
-              {accountNotFound ? (
-                <>
-                  {' '}
-                  <AuthLink to={signUp} className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
-                    Sign up
-                  </AuthLink>{' '}
-                  to create an account.
-                </>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
+        <LoginMessage
+          text={lockedHere ? lock.text : message}
+          signUp={!lockedHere && accountNotFound ? signUp : null}
+          timeLeftMs={lockedHere ? lock.endsAt - now : null}
+        />
 
         <div className="mt-12 flex flex-wrap justify-between gap-x-6 gap-y-2 text-base text-slate-300">
           <p>
@@ -171,5 +187,38 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
         </div>
       </section>
     </main>
+  );
+}
+
+// The box under the form: the lock for the typed username (SRS-104.9) or the
+// latest error, in an alert region that's always on the page so each new one
+// is read out once (SRS-NFR-109). The countdown sits outside that region, as
+// a timer, so a screen reader doesn't read it out every second.
+export function LoginMessage({ text, signUp, timeLeftMs }: { text: string; signUp: AuthLinkTo | null; timeLeftMs: number | null }) {
+  return (
+    <div className={text ? 'mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100' : undefined}>
+      <div role="alert">
+        {text ? (
+          <p>
+            {text}
+            {/* SRS-104.7: no such account, so offer to make one. */}
+            {signUp ? (
+              <>
+                {' '}
+                <AuthLink to={signUp} className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
+                  Sign up
+                </AuthLink>{' '}
+                to create an account.
+              </>
+            ) : null}
+          </p>
+        ) : null}
+      </div>
+      {text && timeLeftMs !== null ? (
+        <p role="timer" aria-live="off" className="mt-2 text-sm text-slate-300">
+          Time left: <span className="font-semibold tabular-nums text-white">{formatTimeLeft(timeLeftMs)}</span>
+        </p>
+      ) : null}
+    </div>
   );
 }

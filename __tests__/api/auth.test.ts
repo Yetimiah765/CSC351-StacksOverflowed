@@ -504,6 +504,11 @@ describe('Auth API routes', () => {
       expect(await response.json()).toEqual({
         error: "Incorrect password. That's 5 wrong passwords in a row, so this account is locked for 15 minutes.",
         lockedUntil: '2026-11-22T12:15:00Z',
+        // SRS-104.9: the form's countdown (a full 15 minutes here, since this
+        // lock's end is already past by the test's clock) and that this
+        // attempt is the one that locked it.
+        msRemaining: 15 * 60 * 1000,
+        lockedNow: true,
       });
       expect(tables.player_sessions.upsert).not.toHaveBeenCalled();
     });
@@ -516,10 +521,37 @@ describe('Auth API routes', () => {
       const response = await loginPost(loginRequest({ username: 'gooduser1', password }));
 
       expect(response.status).toBe(429);
-      expect(await response.json()).toEqual({ error: 'Too many wrong passwords. Try again in 12 minutes.', lockedUntil });
+      expect(await response.json()).toEqual({ error: 'Too many wrong passwords. Try again in 12 minutes.', lockedUntil, msRemaining: expect.any(Number), lockedNow: false });
       // Not checked or counted while locked, and no session.
       expect(rpc).not.toHaveBeenCalled();
       expect(tables.player_sessions.upsert).not.toHaveBeenCalled();
+    });
+
+    it('says how long the lock has left, worked out on the server (SRS-104.9)', async () => {
+      await seedPlayer();
+      const before = Date.now();
+      const lockedUntil = new Date(before + 11.5 * 60 * 1000).toISOString();
+      tables.login_attempts.maybeSingleResult = { data: { locked_until: lockedUntil }, error: null };
+
+      const body = await (await loginPost(loginRequest({ username: 'gooduser1', password }))).json();
+      const after = Date.now();
+
+      expect(body.msRemaining).toBeLessThanOrEqual(Date.parse(lockedUntil) - before);
+      expect(body.msRemaining).toBeGreaterThanOrEqual(Date.parse(lockedUntil) - after);
+      expect(body.lockedNow).toBe(false);
+    });
+
+    it('counts the full lock from the attempt that made it, when its end is still ahead (SRS-104.9)', async () => {
+      await seedPlayer();
+      const before = Date.now();
+      const lockedUntil = new Date(before + 15 * 60 * 1000).toISOString();
+      rpc.mockResolvedValue({ data: { status: 'locked', locked_until: lockedUntil }, error: null });
+
+      const body = await (await loginPost(loginRequest({ username: 'gooduser1', password: 'wrongpass1' }))).json();
+
+      expect(body.lockedNow).toBe(true);
+      expect(body.msRemaining).toBeGreaterThan(15 * 60 * 1000 - 5_000);
+      expect(body.msRemaining).toBeLessThanOrEqual(15 * 60 * 1000);
     });
 
     it('counts each attempt, and a correct login clears the count (SRS-104.8)', async () => {

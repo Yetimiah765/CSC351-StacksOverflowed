@@ -155,11 +155,12 @@ export default function RegisterScreen({ onRegistered, logIn, onTablet = false }
               }`}
               placeholder="Type it again"
             />
-            {mismatch ? (
-              <span aria-live="polite" className="mt-2 block text-sm font-semibold text-red-400">
-                The passwords don&apos;t match.
-              </span>
-            ) : null}
+            {/* SRS-NFR-109: live regions stay on the page, only their text
+                comes and goes, since VoiceOver with Safari often misses one
+                that arrives with its text (as on the login screen). */}
+            <span role="status">
+              {mismatch ? <span className="mt-2 block text-sm font-semibold text-red-400">The passwords don&apos;t match.</span> : null}
+            </span>
           </label>
 
           <button
@@ -171,7 +172,10 @@ export default function RegisterScreen({ onRegistered, logIn, onTablet = false }
           </button>
         </form>
 
-        {message ? <p className="mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100">{message}</p> : null}
+        {/* Read out as it appears (it had no live region at all). */}
+        <div role="alert">
+          {message ? <p className="mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100">{message}</p> : null}
+        </div>
 
         <div className="mt-12 flex flex-wrap justify-between gap-x-6 gap-y-2 text-base text-slate-300">
           <p>

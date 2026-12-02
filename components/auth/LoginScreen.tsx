@@ -93,11 +93,13 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
           <PauseMotionButton paused={motion.paused} onToggle={motion.toggle} />
         </div>
         <h1 className="text-4xl font-semibold sm:text-5xl">Welcome back</h1>
-        {notice ? (
-          <p role="status" className="mt-6 rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-base text-emerald-200">
-            {notice}
-          </p>
-        ) : null}
+        {/* SRS-NFR-109: the notice's and the error's live regions are always
+            on the page and only their text comes and goes. VoiceOver with
+            Safari often says nothing about a live region that arrives with its
+            text already in it, which left "Incorrect password." unread. */}
+        <div role="status">
+          {notice ? <p className="mt-6 rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-base text-emerald-200">{notice}</p> : null}
+        </div>
 
         <form onSubmit={handleSubmit} className="mt-12 grid items-start gap-x-6 gap-y-10 sm:grid-cols-2">
           <label className="block text-base text-slate-200">
@@ -136,21 +138,23 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
           </button>
         </form>
 
-        {message ? (
-          <p role="alert" className="mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100">
-            {message}
-            {/* SRS-104.7: no such account, so offer to make one. */}
-            {accountNotFound ? (
-              <>
-                {' '}
-                <AuthLink to={signUp} className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
-                  Sign up
-                </AuthLink>{' '}
-                to create an account.
-              </>
-            ) : null}
-          </p>
-        ) : null}
+        <div role="alert">
+          {message ? (
+            <p className="mt-4 rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-base text-slate-100">
+              {message}
+              {/* SRS-104.7: no such account, so offer to make one. */}
+              {accountNotFound ? (
+                <>
+                  {' '}
+                  <AuthLink to={signUp} className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
+                    Sign up
+                  </AuthLink>{' '}
+                  to create an account.
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
 
         <div className="mt-12 flex flex-wrap justify-between gap-x-6 gap-y-2 text-base text-slate-300">
           <p>

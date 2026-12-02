@@ -302,7 +302,13 @@ CREATE TABLE player_sessions (
     player_id       INTEGER      NOT NULL UNIQUE
                     REFERENCES players(player_id) ON DELETE CASCADE,
     token_hash      VARCHAR(255) NOT NULL UNIQUE,
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- SRS-105.2: the last check-in from the tab the login belongs to
+    -- (POST /api/auth/heartbeat), and when that tab said it was closing
+    -- (POST /api/auth/closing). A login ends CLOSE_GRACE_MS after the tab
+    -- closes, or SILENCE_MS after its last check-in (lib/auth.ts).
+    last_seen_at    TIMESTAMPTZ,
+    closing_at      TIMESTAMPTZ
 );
 
 -- Table: login_attempts

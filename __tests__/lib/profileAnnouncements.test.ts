@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import DeleteAccountDialog from '../../components/profile/DeleteAccountDialog';
 import EditDialog from '../../components/profile/EditDialog';
 import PasswordEditor from '../../components/profile/PasswordEditor';
-import { makeInertAround } from '../../components/profile/useModalDialog';
+import { makeInertAround } from '../../components/useModalDialog';
 
 // SRS-NFR-109, from the VoiceOver pass (task #513). On the profile page,
 // messages went unread: some had no live region at all, others arrived with
@@ -80,7 +80,7 @@ describe('The profile\'s pop-ups and the focus (SRS-NFR-109)', () => {
   it('are not aria-modal, and make the page around them inert instead', () => {
     for (const path of DIALOGS) {
       const source = read(path);
-      expect(source, path).not.toContain('aria-modal');
+      expect(source, path).not.toMatch(/aria-modal=/);
       expect(source, path).toContain('useModalDialog(dialog);');
       expect(source, path).toMatch(/ref=\{dialog\}\s*role="dialog"/);
     }
@@ -113,8 +113,10 @@ describe('The profile\'s pop-ups and the focus (SRS-NFR-109)', () => {
   });
 
   it('undoes it before giving the focus back, since an inert pencil can\'t take it', () => {
-    const source = read('components/profile/useModalDialog.ts');
-    expect(source).toMatch(/for \(const element of madeInert\) element\.inert = false;\s*back\?\.focus\(\);/);
+    const source = read('components/useModalDialog.ts');
+    // ...and only a moment later, once Safari has caught up, or VoiceOver
+    // highlights the pencil without saying it (found on the shop's Spin).
+    expect(source).toMatch(/for \(const element of madeInert\) element\.inert = false;[\s\S]*?window\.setTimeout\(\(\) => \{[\s\S]*?back\.focus\(\);\s*\}, RETURN_FOCUS_DELAY_MS\);/);
     // What opened it is noted while drawing, before the field inside takes the focus.
     expect(source).toContain("const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));");
   });

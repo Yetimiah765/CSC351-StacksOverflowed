@@ -3,6 +3,7 @@
 import { Oswald } from 'next/font/google';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { DAILY_LOGIN_BOX_REWARDS } from '../lib/dailyLoginBox';
+import { useModalDialog } from './useModalDialog';
 
 const AMOUNTS: number[] = DAILY_LOGIN_BOX_REWARDS.map((option) => option.amount);
 
@@ -59,7 +60,12 @@ export default function SlotReveal({
   const [stopped, setStopped] = useState(false);
   const [done, setDone] = useState(false);
   const leverRef = useRef<HTMLButtonElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  // SRS-NFR-109: the page behind is inert while it's open (not aria-modal,
+  // inside which VoiceOver skipped what changed), and the focus goes back to
+  // Spin when it closes. Called first, so it sees the focus before the lever takes it.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
 
   // The lever has focus from the start, so Enter or Space pulls it.
   useEffect(() => {
@@ -92,8 +98,10 @@ export default function SlotReveal({
     return () => clearTimeout(timer);
   }, [stopped, instant]);
 
+  // SRS-NFR-109: the result takes the focus once it shows, so a screen
+  // reader reads it (as a live region in the pop-up, VoiceOver skipped it).
   useEffect(() => {
-    if (done) closeButtonRef.current?.focus();
+    if (done) resultRef.current?.focus();
   }, [done]);
 
   useEffect(() => {
@@ -113,8 +121,8 @@ export default function SlotReveal({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-label="Daily Login Box spin"
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/90 px-6 py-8 backdrop-blur-md"
     >
@@ -218,9 +226,16 @@ export default function SlotReveal({
 
         {/* Kept empty (but sized) until the reels stop, so nothing gives the
             reward away and the pop-up doesn't change size. */}
-        <div aria-live="polite" className="mt-5 flex min-h-[4.5rem] flex-col items-center justify-center">
+        <div className="mt-5 flex min-h-[4.5rem] flex-col items-center justify-center">
           {done ? (
-            <div className="animate-box-reveal">
+            // One label for the whole result: VoiceOver read only its first line.
+            <div
+              ref={resultRef}
+              tabIndex={-1}
+              role="group"
+              aria-label={`+${reward.toLocaleString('en-US')} coins. Added to your balance.`}
+              className="animate-box-reveal outline-none"
+            >
               <p className="text-4xl font-bold text-amber-300">+{reward.toLocaleString('en-US')} coins</p>
               <p className="mt-1 text-sm text-slate-300">Added to your balance.</p>
             </div>
@@ -228,7 +243,6 @@ export default function SlotReveal({
         </div>
 
         <button
-          ref={closeButtonRef}
           type="button"
           onClick={onClose}
           disabled={!done}
@@ -256,10 +270,12 @@ const Lever = forwardRef<HTMLButtonElement, { pulled: boolean; animate: boolean;
       ref={ref}
       type="button"
       onClick={onPull}
-      disabled={pulled}
+      // Only marked done once pulled, not disabled, so the focus stays on it
+      // through the spin rather than dropping (SRS-NFR-109); pull() ignores it.
+      aria-disabled={pulled || undefined}
       aria-label="Pull the lever"
       title={pulled ? undefined : 'Pull the lever'}
-      className="group absolute -right-7 top-[42%] h-10 w-8 rounded-full outline-none disabled:cursor-default [&:not(:disabled)]:cursor-pointer"
+      className="group absolute -right-7 top-[42%] h-10 w-8 rounded-full outline-none aria-disabled:cursor-default [&:not([aria-disabled])]:cursor-pointer"
       style={{ '--lever-length': `${LEVER_LENGTH_PX}px` } as React.CSSProperties}
     >
       {/* Until it's pulled: the arrow saying where to pull, and the whole lever's reach clickable. */}

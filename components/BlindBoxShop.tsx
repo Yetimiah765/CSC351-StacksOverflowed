@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useModalDialog } from './useModalDialog';
 import { BALANCE_CHANGED_EVENT, notifyBalanceChanged } from '../lib/balanceEvents';
 import { buyAgainBlocker, COSMETIC_CATEGORIES, type Cosmetic } from '../lib/cosmetics';
 import BlindBoxReveal, { type BoxResult } from './cosmetics/BlindBoxReveal';
@@ -292,47 +293,14 @@ export default function BlindBoxShop() {
       })}
 
       {confirming ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-box-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md rounded-3xl border border-emerald-400/40 bg-slate-900 p-6 shadow-2xl shadow-black/50">
-            <h2 id="confirm-box-title" className="text-xl font-semibold">
-              Buy the {confirming.name}?
-            </h2>
-            <p className="mt-3 text-sm text-slate-300">
-              {confirming.price.toLocaleString('en-US')} coins will come out of your balance
-              {balance !== null ? ` (you have ${balance.toLocaleString('en-US')})` : ''}. You get one of its{' '}
-              {confirming.rewards.length} items at random.
-            </p>
-            <p className="mt-2 text-sm text-slate-400">
-              If it&apos;s one you already own, {confirming.duplicateRefund.toLocaleString('en-US')} coins come back.
-            </p>
-            {buyError ? (
-              <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{buyError}</p>
-            ) : null}
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirming(null)}
-                disabled={buying}
-                className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2 text-sm transition hover:border-slate-500 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleBuy}
-                disabled={buying}
-                className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {buying ? 'Buying…' : `Buy for ${confirming.price.toLocaleString('en-US')} coins`}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmPurchase
+          box={confirming}
+          balance={balance}
+          buying={buying}
+          error={buyError}
+          onBuy={handleBuy}
+          onCancel={() => setConfirming(null)}
+        />
       ) : null}
 
       {reveal ? (
@@ -355,5 +323,92 @@ export default function BlindBoxShop() {
         />
       ) : null}
     </section>
+  );
+}
+
+// SRS-124.1: the confirmation before a box is bought. Nothing is bought until
+// the player presses Buy; Cancel and Escape (handled by the shop) close it.
+// SRS-NFR-109, from the VoiceOver pass: it isn't aria-modal (VoiceOver
+// skipped what changed inside such pop-ups); the page behind is inert
+// instead, and the focus goes back to the box's Buy button when it closes.
+// It opens on Cancel, so Enter alone buys nothing, and a screen reader reads
+// the title and the price (aria-describedby). A failed purchase puts the
+// focus on why; Buy is only marked busy while it works, so it keeps the focus.
+function ConfirmPurchase({
+  box,
+  balance,
+  buying,
+  error,
+  onBuy,
+  onCancel,
+}: {
+  box: ShopBox;
+  balance: number | null;
+  buying: boolean;
+  error: string;
+  onBuy: () => void;
+  onCancel: () => void;
+}) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelButton.current?.focus();
+  }, []);
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && !buying) errorBox.current?.focus();
+  }, [error, buying]);
+
+  return (
+    <div
+      ref={dialog}
+      role="dialog"
+      aria-labelledby="confirm-box-title"
+      aria-describedby="confirm-box-text"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-md rounded-3xl border border-emerald-400/40 bg-slate-900 p-6 shadow-2xl shadow-black/50">
+        <h2 id="confirm-box-title" className="text-xl font-semibold">
+          Buy the {box.name}?
+        </h2>
+        <div id="confirm-box-text">
+          <p className="mt-3 text-sm text-slate-300">
+            {box.price.toLocaleString('en-US')} coins will come out of your balance
+            {balance !== null ? ` (you have ${balance.toLocaleString('en-US')})` : ''}. You get one of its {box.rewards.length} items at
+            random.
+          </p>
+          <p className="mt-2 text-sm text-slate-400">
+            If it&apos;s one you already own, {box.duplicateRefund.toLocaleString('en-US')} coins come back.
+          </p>
+        </div>
+        {error ? (
+          <p ref={errorBox} tabIndex={-1} className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">
+            {error}
+          </p>
+        ) : null}
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            ref={cancelButton}
+            type="button"
+            onClick={onCancel}
+            disabled={buying}
+            className="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2 text-sm transition hover:border-slate-500 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!buying) onBuy();
+            }}
+            aria-disabled={buying || undefined}
+            className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 aria-disabled:cursor-wait aria-disabled:opacity-50"
+          >
+            {buying ? 'Buying…' : `Buy for ${box.price.toLocaleString('en-US')} coins`}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { useModalDialog } from './useModalDialog';
+import { useModalDialog } from '../useModalDialog';
 
 // The pop-up every pencil on the profile page opens (the bio now; names,
 // username, and password in later steps): a dimmed backdrop, a title, the

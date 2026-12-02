@@ -98,7 +98,7 @@ export default function DailyLoginBox() {
   }, [state, token, loadStatus]);
 
   async function handleOpen() {
-    if (!token || opening) return;
+    if (!token || opening || state.kind !== 'available') return;
     setOpening(true);
     setError('');
     setReward(null);
@@ -161,8 +161,11 @@ export default function DailyLoginBox() {
             <button
               type="button"
               onClick={handleOpen}
-              disabled={state.kind !== 'available' || opening}
-              className="rounded-xl bg-amber-400 px-6 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400"
+              // Marked unavailable rather than disabled, so it keeps the focus
+              // while it opens and takes it back when the spin closes
+              // (SRS-NFR-109); handleOpen ignores it then.
+              aria-disabled={state.kind !== 'available' || opening || undefined}
+              className="rounded-xl bg-amber-400 px-6 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-300 aria-disabled:cursor-not-allowed aria-disabled:bg-slate-800 aria-disabled:text-slate-400"
             >
               {state.kind === 'loading' ? 'Loading…' : opening ? 'Spinning…' : 'Spin'}
             </button>
@@ -200,9 +203,12 @@ export default function DailyLoginBox() {
         <SlotReveal reward={reward} onClose={() => setShowSpin(false)} />
       ) : null}
 
-      {error || loadError ? (
-        <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error || loadError}</p>
-      ) : null}
+      {/* SRS-NFR-109: always there, so an error is read out as it appears. */}
+      <div role="alert">
+        {error || loadError ? (
+          <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error || loadError}</p>
+        ) : null}
+      </div>
     </article>
   );
 }

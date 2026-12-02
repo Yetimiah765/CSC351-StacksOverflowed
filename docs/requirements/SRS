@@ -1974,9 +1974,9 @@ flowchart LR
 
 *Traces to: UR-109, UR-110, UR-120, UR-124, UR-126, UR-128, UR-129*
 
-**SRS-NFR-105, JO, Desktop-browser compatibility.** 100% of web-interface functional requirements defined by this SRS shall operate as specified in the two most recent major desktop versions available at the time of testing of Google Chrome, Mozilla Firefox, Apple Safari, and Microsoft Edge.
+**SRS-NFR-105, JO, Desktop-browser compatibility.** The website's main flows shall operate as specified in the two most recent major desktop versions of Google Chrome and in the current major desktop versions of Apple Safari and Microsoft Edge available at the time of testing. The main flows are: signing up, logging in and logging out; walking the casino floor and its lobby; playing poker, blackjack, roulette, slots and sports betting; opening the Daily Login Box and buying a blind box in the shop; and viewing and editing one's own profile and viewing another player's public profile.
 
-*Applies to: all browser-based system features*
+*Applies to: the main flows listed above, in the browsers named*
 
 **SRS-NFR-106, JO, Private-profile data protection.** When an unauthenticated user or another authenticated player requests a player's public profile, the system shall return and display only information authorized for public viewing. The system shall expose zero private account fields, including first name, last name, birthday, password hashes, authentication data, current virtual-currency balance, and per-game money-won or money-lost statistics. The authenticated account owner shall retain access to their own overall and per-game statistics.
 

@@ -183,8 +183,8 @@ describe('toShowdown', () => {
 
   it('adds up each side and the pool (SRS-213.1, SRS-213.2)', () => {
     const showdown = toShowdown(row, entries, null, NOW)!;
-    expect(showdown.home).toEqual({ id: HOME, name: 'Baltimore Ravens', total: 4000, players: 2 });
-    expect(showdown.away).toEqual({ id: AWAY, name: 'Cincinnati Bengals', total: 6000, players: 1 });
+    expect(showdown.home).toEqual({ id: HOME, name: 'Baltimore Ravens', total: 4000, players: 2, backing: 4000 });
+    expect(showdown.away).toEqual({ id: AWAY, name: 'Cincinnati Bengals', total: 6000, players: 1, backing: 6000 });
     expect(showdown.pool).toBe(10000);
     expect(showdown.open).toBe(true);
     expect(showdown.mine).toBeNull();
@@ -200,6 +200,17 @@ describe('toShowdown', () => {
 
   it('closes betting once the game starts (SRS-212.3)', () => {
     expect(toShowdown(row, entries, null, new Date('2026-10-25T17:05:00Z'))!.open).toBe(false);
+  });
+
+  it("keeps a deleted account's stake in the side and the pool, but not in its players or backing (SRS-106.11)", () => {
+    const withDeleted = [...entries, { public_bet_id: 1, player_id: null, team_id: HOME, amount: 2000, payout: null }];
+    const showdown = toShowdown(row, withDeleted, null, NOW)!;
+    expect(showdown.home).toEqual({ id: HOME, name: 'Baltimore Ravens', total: 6000, players: 2, backing: 4000 });
+    expect(showdown.pool).toBe(12000);
+    // A guest has no entry; the deleted account's isn't theirs.
+    expect(showdown.mine).toBeNull();
+    // Player 7's 1,000 of the remaining 4,000 on Home would win a quarter of the whole 12,000.
+    expect(toShowdown(row, withDeleted, 7, NOW)!.mine?.projectedPayout).toBe(3000);
   });
 });
 

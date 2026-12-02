@@ -153,7 +153,7 @@ function BetForm({
   // side's total and the pool after it.
   const myStakeAfter = (showdown.mine?.amount ?? 0) + (amount ?? 0);
   const preview =
-    team && amount !== null && !amountError ? projectedPayout(myStakeAfter, team.total + amount, showdown.pool + amount) : null;
+    team && amount !== null && !amountError ? projectedPayout(myStakeAfter, team.backing + amount, showdown.pool + amount) : null;
 
   async function place() {
     if (!team || amount === null) return;

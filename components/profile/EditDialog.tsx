@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { useModalDialog } from './useModalDialog';
 
 // The pop-up every pencil on the profile page opens (the bio now; names,
 // username, and password in later steps): a dimmed backdrop, a title, the
@@ -24,14 +25,18 @@ export default function EditDialog({
   children: React.ReactNode;
 }) {
   const titleId = useId();
-  // What opened it (its pencil), read as it first draws, before the field
-  // inside takes the focus; the focus goes back there when it closes, so a
-  // keyboard or screen reader user carries on where they were (SRS-NFR-109).
-  const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  // SRS-NFR-109: the page behind is inert while it's open, and the focus
+  // goes back to its pencil when it closes.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
+
+  // SRS-NFR-109: a failed save puts the focus on its error, so a screen
+  // reader reads it. (VoiceOver skipped it as a live region: the focus was
+  // moving as Save went to "Saving…".)
+  const errorBox = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    const back = opener.current;
-    return () => back?.focus();
-  }, []);
+    if (error && !saving) errorBox.current?.focus();
+  }, [error, saving]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -43,8 +48,8 @@ export default function EditDialog({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
     >
@@ -61,8 +66,11 @@ export default function EditDialog({
 
         <div className="mt-4">{children}</div>
 
-        {/* Read out as it appears (SRS-NFR-109): the region is always there. */}
-        <div role="alert">{error ? <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p> : null}</div>
+        {error ? (
+          <p ref={errorBox} tabIndex={-1} className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">
+            {error}
+          </p>
+        ) : null}
 
         <div className="mt-6 flex justify-end gap-3">
           <button

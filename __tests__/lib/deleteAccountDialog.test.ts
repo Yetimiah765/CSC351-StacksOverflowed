@@ -22,7 +22,9 @@ describe('the account-deletion confirmation (SRS-106.1)', () => {
   it('asks before deleting, saying the deletion is permanent', () => {
     const html = dialog();
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
+    // Modal by making the page behind inert, not by aria-modal, inside which
+    // VoiceOver in Safari skipped messages (SRS-NFR-109; profileAnnouncements.test.ts).
+    expect(html).not.toContain('aria-modal');
     expect(html).toContain('Delete your account?');
     expect(html).toContain('can&#x27;t be undone');
     // A way out, and the one button that deletes, which submits the pop-up.

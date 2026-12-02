@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { useModalDialog } from './useModalDialog';
 
 // SRS-106.1: the confirmation shown before an account is deleted. Nothing is
 // deleted until the player presses Delete my account here; Cancel and Escape
@@ -26,15 +27,21 @@ export default function DeleteAccountDialog({
 }) {
   const titleId = useId();
   const cancelButton = useRef<HTMLButtonElement>(null);
-  // Back to the button that opened it when it closes (SRS-NFR-109), read as
-  // it first draws, before Cancel takes the focus.
-  const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  // SRS-NFR-109: the page behind is inert while it's open, and the focus
+  // goes back to the button that opened it when it closes.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
 
   useEffect(() => {
-    const back = opener.current;
     cancelButton.current?.focus();
-    return () => back?.focus();
   }, []);
+
+  // SRS-NFR-109: a refusal (a wrong password, a seat at a poker table) puts
+  // the focus on its message, so a screen reader reads it.
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && !deleting) errorBox.current?.focus();
+  }, [error, deleting]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -46,8 +53,8 @@ export default function DeleteAccountDialog({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
     >
@@ -68,8 +75,11 @@ export default function DeleteAccountDialog({
 
         {children ? <div className="mt-4">{children}</div> : null}
 
-        {/* Read out as it appears (SRS-NFR-109): the region is always there. */}
-        <div role="alert">{error ? <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p> : null}</div>
+        {error ? (
+          <p ref={errorBox} tabIndex={-1} className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">
+            {error}
+          </p>
+        ) : null}
         {error && errorLink ? <div className="mt-3">{errorLink}</div> : null}
 
         <div className="mt-6 flex justify-end gap-3">

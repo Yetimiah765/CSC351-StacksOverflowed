@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { Cosmetic } from '../../lib/cosmetics';
+import { useModalDialog } from '../useModalDialog';
 import CosmeticArt from './CosmeticArt';
 
 export interface BoxResult {
@@ -46,6 +47,30 @@ export default function BlindBoxReveal({
   const [stopped, setStopped] = useState(instant);
   const [done, setDone] = useState(instant);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const buyErrorRef = useRef<HTMLParagraphElement>(null);
+  // SRS-NFR-109: the page behind is inert while it's open (not aria-modal,
+  // inside which VoiceOver skipped the result), and the focus goes back to
+  // the box's Buy button when it closes. Called first, so it sees the focus
+  // before Close takes it.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
+
+  // From the start the focus is on Close, marked busy ("Opening…") while the
+  // reel spins, so a screen reader user knows where they are.
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
+
+  // The result takes the focus once it shows, so it's read out.
+  useEffect(() => {
+    if (done) resultRef.current?.focus();
+  }, [done]);
+
+  // A Buy again that failed puts the focus on why.
+  useEffect(() => {
+    if (buyAgain?.error && !buyAgain.busy) buyErrorRef.current?.focus();
+  }, [buyAgain?.error, buyAgain?.busy]);
 
   // A backup in case animationend arrives late (e.g. in a background tab).
   useEffect(() => {
@@ -62,7 +87,6 @@ export default function BlindBoxReveal({
 
   useEffect(() => {
     if (!done) return;
-    closeButtonRef.current?.focus();
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !buyAgain?.busy) onClose();
     };
@@ -77,8 +101,8 @@ export default function BlindBoxReveal({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-label={`${boxName} reveal`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 px-6 backdrop-blur-md"
     >
@@ -111,9 +135,9 @@ export default function BlindBoxReveal({
         </div>
 
         {/* Sized but empty until the reel stops, so nothing gives the result away. */}
-        <div aria-live="polite" className="mt-5 flex min-h-[5.5rem] flex-col items-center justify-center">
+        <div className="mt-5 flex min-h-[5.5rem] flex-col items-center justify-center">
           {done ? (
-            <div className="animate-box-reveal">
+            <div ref={resultRef} tabIndex={-1} className="animate-box-reveal outline-none">
               {holographic ? (
                 <p className="bg-gradient-to-r from-pink-300 via-amber-200 to-cyan-300 bg-clip-text text-sm font-bold uppercase tracking-[0.3em] text-transparent">
                   Holographic!
@@ -144,11 +168,16 @@ export default function BlindBoxReveal({
           {done && buyAgain ? (
             <button
               type="button"
-              onClick={buyAgain.onClick}
-              disabled={Boolean(buyAgain.blocker) || buyAgain.busy}
+              onClick={() => {
+                if (!buyAgain.busy) buyAgain.onClick();
+              }}
+              // Busy is only marked, not disabled, so the focus stays on it
+              // while it buys (SRS-NFR-109).
+              disabled={Boolean(buyAgain.blocker)}
+              aria-disabled={buyAgain.busy || undefined}
               aria-label={buyAgain.description}
               title={buyAgain.description}
-              className="rounded-xl border border-amber-400/60 bg-slate-800 px-3 py-2 text-sm font-semibold text-amber-200 transition hover:border-amber-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl border border-amber-400/60 bg-slate-800 px-3 py-2 text-sm font-semibold text-amber-200 transition hover:border-amber-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
             >
               {buyAgain.label}
             </button>
@@ -156,16 +185,20 @@ export default function BlindBoxReveal({
           <button
             ref={closeButtonRef}
             type="button"
-            onClick={onClose}
-            disabled={!done || buyAgain?.busy}
-            className="w-full rounded-xl bg-emerald-400 px-5 py-2 font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => {
+              if (done && !buyAgain?.busy) onClose();
+            }}
+            // Marked busy, not disabled, while the reel spins or Buy again
+            // works, so it can hold the focus (SRS-NFR-109).
+            aria-disabled={!done || buyAgain?.busy || undefined}
+            className="w-full rounded-xl bg-emerald-400 px-5 py-2 font-semibold text-slate-950 transition hover:bg-emerald-300 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {done ? 'Close' : 'Opening…'}
           </button>
         </div>
         {done && buyAgain?.blocker ? <p className="mt-2 text-xs text-slate-400">{buyAgain.blocker}</p> : null}
         {done && buyAgain?.error ? (
-          <p role="alert" className="mt-2 text-xs text-red-300">
+          <p ref={buyErrorRef} tabIndex={-1} className="mt-2 text-xs text-red-300 outline-none">
             {buyAgain.error}
           </p>
         ) : null}

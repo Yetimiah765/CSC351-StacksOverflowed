@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { useModalDialog } from './useModalDialog';
+import { useModalDialog } from '../useModalDialog';
 
 // SRS-106.1: the confirmation shown before an account is deleted. Nothing is
 // deleted until the player presses Delete my account here; Cancel and Escape

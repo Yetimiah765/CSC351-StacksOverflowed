@@ -256,14 +256,13 @@ export default function ProfilePage() {
           ) : null}
         </div>
 
-        {error ? (
-          <p className="rounded-xl border border-red-800 bg-red-900/30 p-3 text-sm text-red-300">{error}</p>
-        ) : null}
-        {notice ? (
-          <p role="status" className="rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-sm text-emerald-200">
-            {notice}
-          </p>
-        ) : null}
+        {/* SRS-NFR-109: always on the page, with only the message coming
+            and going, so a screen reader reads each one (VoiceOver with Safari
+            often misses a live region that arrives with its text). */}
+        <div role="alert">{error ? <p className="rounded-xl border border-red-800 bg-red-900/30 p-3 text-sm text-red-300">{error}</p> : null}</div>
+        <div role="status">
+          {notice ? <p className="rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-sm text-emerald-200">{notice}</p> : null}
+        </div>
 
         {profile ? (
           <>

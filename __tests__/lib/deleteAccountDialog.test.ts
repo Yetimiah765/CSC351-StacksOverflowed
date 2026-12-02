@@ -22,7 +22,9 @@ describe('the account-deletion confirmation (SRS-106.1)', () => {
   it('asks before deleting, saying the deletion is permanent', () => {
     const html = dialog();
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
+    // Modal by making the page behind inert, not by aria-modal, inside which
+    // VoiceOver in Safari skipped messages (SRS-NFR-109; profileAnnouncements.test.ts).
+    expect(html).not.toContain('aria-modal');
     expect(html).toContain('Delete your account?');
     expect(html).toContain('can&#x27;t be undone');
     // A way out, and the one button that deletes, which submits the pop-up.
@@ -33,7 +35,8 @@ describe('the account-deletion confirmation (SRS-106.1)', () => {
   it('locks both buttons while deleting and shows a failure', () => {
     const html = dialog({ deleting: true, error: 'Could not delete your account. Please try again.' });
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>Cancel<\/button>/);
-    expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Deleting…<\/button>/);
+    // Marked busy rather than disabled, so the focus stays on it (SRS-NFR-109).
+    expect(html).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Deleting…<\/button>/);
     expect(html).toContain('Could not delete your account. Please try again.');
   });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { useModalDialog } from './useModalDialog';
 
 // SRS-106.1: the confirmation shown before an account is deleted. Nothing is
 // deleted until the player presses Delete my account here; Cancel and Escape
@@ -26,10 +27,21 @@ export default function DeleteAccountDialog({
 }) {
   const titleId = useId();
   const cancelButton = useRef<HTMLButtonElement>(null);
+  // SRS-NFR-109: the page behind is inert while it's open, and the focus
+  // goes back to the button that opened it when it closes.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
 
   useEffect(() => {
     cancelButton.current?.focus();
   }, []);
+
+  // SRS-NFR-109: a refusal (a wrong password, a seat at a poker table) puts
+  // the focus on its message, so a screen reader reads it.
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && !deleting) errorBox.current?.focus();
+  }, [error, deleting]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -41,8 +53,8 @@ export default function DeleteAccountDialog({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
     >
@@ -64,7 +76,9 @@ export default function DeleteAccountDialog({
         {children ? <div className="mt-4">{children}</div> : null}
 
         {error ? (
-          <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p>
+          <p ref={errorBox} tabIndex={-1} className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">
+            {error}
+          </p>
         ) : null}
         {error && errorLink ? <div className="mt-3">{errorLink}</div> : null}
 
@@ -78,10 +92,15 @@ export default function DeleteAccountDialog({
           >
             Cancel
           </button>
+          {/* While deleting it's only marked busy (aria-disabled; the form
+              ignores it), not disabled: disabling the button that has the
+              focus drops the focus, and VoiceOver then sometimes talked over
+              "Incorrect password." (SRS-NFR-109). */}
           <button
             type="submit"
-            disabled={confirmDisabled || deleting}
-            className="rounded-xl bg-red-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={confirmDisabled}
+            aria-disabled={deleting || undefined}
+            className="rounded-xl bg-red-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
           >
             {deleting ? 'Deleting…' : 'Delete my account'}
           </button>

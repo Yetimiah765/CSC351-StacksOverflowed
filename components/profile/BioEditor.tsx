@@ -58,6 +58,7 @@ export default function BioEditor({
       </label>
       <textarea
         id="bio-editor"
+        aria-describedby="bio-word-count"
         ref={textareaRef}
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -66,6 +67,7 @@ export default function BioEditor({
         className="w-full resize-none rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-lg leading-relaxed text-slate-100 outline-none transition focus:border-emerald-400"
       />
       <p
+        id="bio-word-count"
         aria-live="polite"
         className={`mt-2 text-right text-sm ${overLimit ? 'font-semibold text-red-400' : 'text-slate-400'}`}
       >

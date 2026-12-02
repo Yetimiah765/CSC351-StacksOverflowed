@@ -21,6 +21,7 @@ import {
   type PocketColor,
   type TableBet,
 } from '../../lib/roulette/bets';
+import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
 
 type PendingBet = TableBet;
 
@@ -115,7 +116,7 @@ export default function RoulettePage() {
 
   // SRS-301.10 / SRS-108.3: only signed-in players can play; guests log in first.
   useEffect(() => {
-    const playerToken = localStorage.getItem('player_token');
+    const playerToken = getPlayerToken();
     if (!playerToken) {
       router.replace('/login');
       return;
@@ -125,7 +126,7 @@ export default function RoulettePage() {
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${playerToken}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetPlayerToken();
           router.replace('/login');
           return;
         }
@@ -196,7 +197,7 @@ export default function RoulettePage() {
       });
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
-        localStorage.removeItem('player_token');
+        forgetPlayerToken();
         router.replace('/login');
         return;
       }

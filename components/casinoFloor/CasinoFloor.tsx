@@ -31,6 +31,7 @@ import { WISH_COIN_KEY, parseCoinSpot, serializeCoinSpot, wishDay } from '../../
 import { playHref, useSignedIn } from '../useSignedIn';
 import CheckInTablet from './CheckInTablet';
 import type { DoorsSide, WalkInput } from './Scene';
+import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
 
 // The home page: a 3D casino floor to walk around, the camera following the
 // player from behind (./Scene.tsx draws it; lib/casinoFloor.ts has the
@@ -202,11 +203,11 @@ export default function CasinoFloor() {
       return;
     }
     let cancelled = false;
-    fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then((res) => {
         if (cancelled) return;
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetPlayerToken();
           notifyBalanceChanged();
           setSessionOk(false);
         } else {
@@ -447,7 +448,7 @@ export default function CasinoFloor() {
     if (!nearFountain && wishStatusAsked.current) return;
     wishStatusAsked.current = true;
     let cancelled = false;
-    fetch('/api/wishing-fountain', { headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/wishing-fountain', { headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then((res) => (res.ok ? (res.json() as Promise<{ wishedToday: boolean; msRemaining: number }>) : null))
       .then((status) => {
         if (!cancelled && status) setNextWish(status.wishedToday ? Date.now() + status.msRemaining : null);
@@ -510,13 +511,13 @@ export default function CasinoFloor() {
     if (!member || makingWish || tossing || wishNote?.final || nextWish !== null || checkingIn || leaving || playing) return;
     setMakingWish(true);
     setWishNote(null);
-    fetch('/api/wishing-fountain', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/wishing-fountain', { method: 'POST', headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as { error?: string; msRemaining?: number; reward?: number; balance?: number };
         if (typeof body.msRemaining === 'number' && body.msRemaining > 0) setNextWish(Date.now() + body.msRemaining);
         if (res.status === 401) {
           // The session ended elsewhere: a guest now, where they stand.
-          localStorage.removeItem('player_token');
+          forgetPlayerToken();
           setSignedInHere(false);
           notifyBalanceChanged();
           setWishNote({ text: 'Your session has ended. Log in again to make a wish.', final: true });

@@ -57,15 +57,14 @@ describe('Login expiry warning (SRS-105.8)', () => {
     expect(html).toContain('Could not keep you logged in. Please try again.');
   });
 
-  it('is shown by every tab, which extends the login for all of them', () => {
+  it('is shown by the tab the login belongs to (SRS-103.4), which extends it', () => {
     const source = readFileSync(join(__dirname, '../../components/SessionExpiry.tsx'), 'utf8');
     // Rendered once for every page, by the layout.
     expect(readFileSync(join(__dirname, '../../app/layout.tsx'), 'utf8')).toContain('<SessionExpiry />');
     expect(source).toMatch(/else if \(action === 'warn'\) setEndsAt\(/);
     expect(source).toContain("fetch('/api/auth/extend'");
-    // The new end goes where every tab reads it; their storage event closes their warnings.
-    expect(source).toContain('localStorage.setItem(SESSION_EXPIRES_KEY, data.expiresAt)');
-    expect(source).toContain("window.addEventListener('storage', check)");
+    // The new end is kept with the tab's login, and closes its warning.
+    expect(source).toContain('setLoginEnd(data.expiresAt);');
     // An ended login can't be extended: log in again, as at the end.
     expect(source).toMatch(/if \(res\.status === 401\) return signOut\(\);/);
   });

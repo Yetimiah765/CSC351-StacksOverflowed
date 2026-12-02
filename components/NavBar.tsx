@@ -9,6 +9,7 @@ import { APPEARANCE_CHANGED_EVENT, BALANCE_CHANGED_EVENT } from '../lib/balanceE
 import { askHomeToCheckIn } from '../lib/checkIn';
 import { OUTLINE_ACCENTS } from '../lib/cosmetics';
 import DefaultAvatar from './profile/DefaultAvatar';
+import { forgetPlayerToken, getPlayerToken } from '../lib/playerToken';
 
 // The outline artwork is a large module, so it loads only for logged-in
 // players, after the page is up, instead of in every page's first load.
@@ -51,7 +52,7 @@ export default function NavBar() {
   // /profile) and logging out (which lands on /) both update the bar, and
   // whenever a page reports a balance change.
   useEffect(() => {
-    const token = localStorage.getItem('player_token');
+    const token = getPlayerToken();
     if (!token) {
       setSignedIn(false);
       setBalance(0); // SRS-109.4: guests see a balance of 0 coins.
@@ -72,7 +73,7 @@ export default function NavBar() {
       // The session ended elsewhere (a newer login, SRS-103.5), so this
       // browser is no longer logged in.
       if (res.status === 401) {
-        localStorage.removeItem('player_token');
+        forgetPlayerToken();
         setSignedIn(false);
         setBalance(0);
         setPlayerId(null);

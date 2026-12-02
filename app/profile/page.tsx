@@ -17,6 +17,7 @@ import { deleteAccount } from '../../lib/deleteAccount';
 import { askToWalkOut, logOut } from '../../lib/logOut';
 import { publicProfilePath } from '../../lib/publicProfile';
 import type { Cosmetic, CosmeticCategory } from '../../lib/cosmetics';
+import { forgetPlayerToken, getPlayerToken } from '../../lib/playerToken';
 
 interface Profile {
   playerId: number;
@@ -68,7 +69,7 @@ export default function ProfilePage() {
   const [deleteTableKey, setDeleteTableKey] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     // SRS-111.3: guests are redirected to log in.
     if (!stored) {
@@ -86,7 +87,7 @@ export default function ProfilePage() {
     // The session ended elsewhere (a newer login, SRS-103.5), so this
     // browser is no longer logged in.
     if (res.status === 401) {
-      localStorage.removeItem('player_token');
+      forgetPlayerToken();
       router.replace('/login');
       return;
     }
@@ -215,7 +216,7 @@ export default function ProfilePage() {
     if (!result.ok) {
       setDeleting(false);
       if (result.expired) {
-        localStorage.removeItem('player_token');
+        forgetPlayerToken();
         router.replace('/login');
         return;
       }
@@ -223,7 +224,7 @@ export default function ProfilePage() {
       setDeleteTableKey(result.tableKey ?? null);
       return;
     }
-    localStorage.removeItem('player_token');
+    forgetPlayerToken();
     notifyBalanceChanged();
     askToWalkOut();
     router.push('/');

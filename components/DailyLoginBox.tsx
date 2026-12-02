@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { notifyBalanceChanged } from '../lib/balanceEvents';
 import { DAILY_LOGIN_BOX_REWARDS, formatCountdown, statusCheckDue } from '../lib/dailyLoginBox';
 import SlotReveal from './SlotReveal';
+import { getPlayerToken } from '../lib/playerToken';
 
 type BoxState =
   | { kind: 'loading' }
@@ -53,7 +54,7 @@ export default function DailyLoginBox() {
   }, []);
 
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     if (!stored) {
       setState({ kind: 'guest' });

@@ -6,7 +6,8 @@ import CardsAndChipsBackground from './CardsAndChipsBackground';
 import PokerWinHeader from './PokerWinHeader';
 import { MOTION_PAUSED_CLASS, PauseMotionButton, useMotionPause } from './PauseMotion';
 import { type LoginLock, UNLOCKED_TEXT, lockFromReply, sameAccount } from '../../lib/loginLock';
-import { SESSION_EXPIRED_KEY, SESSION_EXPIRES_KEY, formatTimeLeft } from '../../lib/session';
+import { savePlayerLogin } from '../../lib/playerToken';
+import { SESSION_EXPIRED_KEY, formatTimeLeft } from '../../lib/session';
 
 // The login screen, shared by the login page and the lobby's check-in
 // tablet (SRS-103.13), which differ only in what its links do, what happens
@@ -92,9 +93,8 @@ export default function LoginScreen({ registered, onLoggedIn, signUp, onTablet =
     const data = await response.json();
     setLoading(false);
     if (response.ok) {
-      if (data?.token) localStorage.setItem('player_token', data.token);
-      // SRS-105.7: when this login ends, for SessionExpiry.
-      if (data?.expiresAt) localStorage.setItem(SESSION_EXPIRES_KEY, data.expiresAt);
+      // SRS-103.4: the login is this tab's only, with when it ends (SRS-105.7, for SessionExpiry).
+      if (data?.token) savePlayerLogin(data.token, data.expiresAt);
       onLoggedIn();
     } else {
       // SRS-104.9: a lock says how long is left, so count it down.

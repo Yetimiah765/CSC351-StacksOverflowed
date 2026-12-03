@@ -1,4 +1,5 @@
-// Renders a head-and-shoulders portrait of every installed casino character
+// Renders a head-and-shoulders portrait of every installed casino character,
+// standing in the casino floor's idle pose
 // (lib/characters.ts) for the profile's "Casino character" picker:
 // public/models/characters/portraits/<id>.webp, 192 px square with a
 // transparent background.
@@ -15,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from 'http';
 import { tmpdir } from 'os';
 import { extname, join } from 'path';
+import { buildSync } from 'esbuild';
 import sharp from 'sharp';
 import { CHARACTERS, INSTALLED_CHARACTERS_URL, isInstalled } from '../lib/characters';
 
@@ -37,6 +39,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { retargetClip } from '/retarget.js';
 const q = new URLSearchParams(location.search);
 const N = 512;
 const r = new THREE.WebGLRenderer({ antialias: true, alpha: !q.get('opaque'), preserveDrawingBuffer: true });
@@ -46,11 +49,25 @@ const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xfff4e6, 0x334155, 2.0));
 const key = new THREE.DirectionalLight(0xffffff, 2.6); key.position.set(1.5, 2.5, 3); scene.add(key);
 const rim = new THREE.DirectionalLight(0x93c5fd, 1.4); rim.position.set(-2, 1.5, -2); scene.add(rim);
-new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(q.get('m'), async (g) => {
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+try {
+  const [moves, g] = await Promise.all([load('/models/moves.glb'), load(q.get('m'))]);
   const body = g.scene;
   body.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   body.updateMatrixWorld(true);
+  // Measured standing straight (the bind pose), as the casino floor sizes them.
   const height = new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).y;
+  // Then posed with the floor's own idle clip (retarget.ts), arms down.
+  const find = (clips, name) => clips.find((clip) => clip.name === name);
+  const idle = retargetClip(
+    { root: moves.scene, reference: find(moves.animations, 'TPose') },
+    { root: body, reference: find(g.animations, 'TPose') },
+    find(moves.animations, 'Idle')
+  );
+  const mixer = new THREE.AnimationMixer(body);
+  mixer.clipAction(idle).play();
+  mixer.setTime(1.2);
   body.scale.setScalar(1.7 / height);
   body.rotation.y = 0.35;
   scene.add(body);
@@ -59,7 +76,9 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(q.get('m'), async (g) =>
   let head = null;
   body.traverse((o) => { if (!head && /Head$/.test(o.name)) head = o; });
   const x = head ? head.getWorldPosition(new THREE.Vector3()).x : 0;
-  const top = new THREE.Box3().setFromObject(body).max.y + 0.04;
+  // Measured vertex by vertex in the pose (a skinned mesh's cached bounds are its T-pose).
+  body.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });
+  const top = new THREE.Box3().setFromObject(body, true).max.y + 0.04;
   const span = 0.55;
   const fov = 24;
   const focus = new THREE.Vector3(x, top - span / 2, 0);
@@ -69,7 +88,9 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(q.get('m'), async (g) =>
   r.render(scene, cam);
   await fetch('/log', { method: 'POST', body: JSON.stringify({ height, head: head && head.name, top }) });
   await fetch('/save', { method: 'POST', body: r.domElement.toDataURL('image/png') });
-}, undefined, async (e) => { await fetch('/save', { method: 'POST', body: 'error:' + e }); });
+} catch (e) {
+  await fetch('/save', { method: 'POST', body: 'error:' + e });
+}
 </script></body></html>`;
 
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.glb': 'model/gltf-binary', '.html': 'text/html' };
@@ -79,6 +100,14 @@ async function main() {
   const installed: string[] = JSON.parse(readFileSync(join(root, 'public', INSTALLED_CHARACTERS_URL), 'utf8'));
   const characters = CHARACTERS.filter((c) => isInstalled(c.id, installed));
   mkdirSync(outDir, { recursive: true });
+  // The casino floor's retarget.ts, for the page (three stays external, from node_modules).
+  const retargetJs = buildSync({
+    entryPoints: [join(root, 'components', 'casinoFloor', 'retarget.ts')],
+    bundle: true,
+    format: 'esm',
+    external: ['three'],
+    write: false,
+  }).outputFiles[0].text;
 
   let waiting: ((body: string) => void) | null = null;
   const server = createServer(async (req, res) => {
@@ -95,6 +124,11 @@ async function main() {
       for await (const chunk of req) chunks.push(chunk as Buffer);
       res.end('ok');
       waiting?.(Buffer.concat(chunks).toString());
+      return;
+    }
+    if (url === '/retarget.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' });
+      res.end(retargetJs);
       return;
     }
     const file = url === '/' ? null : url.startsWith('/three/') ? join(root, 'node_modules', url) : join(root, 'public', url);

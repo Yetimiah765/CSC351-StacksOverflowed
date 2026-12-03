@@ -168,6 +168,8 @@ CREATE TABLE usernames (
         CHECK ((is_current AND reserved_until IS NULL)
                OR (NOT is_current AND reserved_until IS NOT NULL))
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE usernames ENABLE ROW LEVEL SECURITY;
 
 -- SRS-101.6 / SRS-101.7 / SRS-112.7: a username, ignoring case, can belong to
 -- only one row, whether it is in use or reserved. Deleting a reserved row
@@ -310,6 +312,8 @@ CREATE TABLE player_sessions (
     last_seen_at    TIMESTAMPTZ,
     closing_at      TIMESTAMPTZ
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_sessions ENABLE ROW LEVEL SECURITY;
 
 -- Table: login_attempts
 -- Reviewed by: JO (James Ortiz)
@@ -392,6 +396,8 @@ CREATE TABLE player_game_stats (
 
     PRIMARY KEY (player_id, game_code)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_game_stats ENABLE ROW LEVEL SECURITY;
 
 
 -- =============================================================================
@@ -417,6 +423,8 @@ CREATE TABLE cosmetics (
     CONSTRAINT uq_cosmetics_id_category UNIQUE (cosmetic_id, category),
     CONSTRAINT uq_cosmetics_id_default  UNIQUE (cosmetic_id, is_default)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- SRS-119.4: exactly one default cosmetic per category (at most one here;
 -- the application seeds one per category).
@@ -438,6 +446,8 @@ CREATE TABLE player_cosmetics (
     -- SRS-126.2: the primary key makes a duplicate copy impossible.
     PRIMARY KEY (player_id, cosmetic_id)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- Table: player_equipped_cosmetics
 -- Reviewed by: JO (James Ortiz)
@@ -463,6 +473,8 @@ CREATE TABLE player_equipped_cosmetics (
         FOREIGN KEY (cosmetic_id, category)
         REFERENCES cosmetics(cosmetic_id, category)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_equipped_cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_boxes
 -- Reviewed by: JO (James Ortiz)
@@ -488,6 +500,8 @@ CREATE TABLE blind_boxes (
     CONSTRAINT chk_blind_boxes_window
         CHECK (available_from IS NULL OR available_until IS NULL OR available_from < available_until)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_boxes ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_box_rewards
 -- Reviewed by: JO (James Ortiz)
@@ -510,6 +524,8 @@ CREATE TABLE blind_box_rewards (
         FOREIGN KEY (cosmetic_id, is_default)
         REFERENCES cosmetics(cosmetic_id, is_default)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_box_rewards ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_box_purchases
 -- Reviewed by: JO (James Ortiz)
@@ -539,6 +555,8 @@ CREATE TABLE blind_box_purchases (
         CHECK ((was_duplicate AND refund_amount = CEIL(price_paid / 2.0))
                OR (NOT was_duplicate AND refund_amount = 0))
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_box_purchases ENABLE ROW LEVEL SECURITY;
 
 -- SRS-119.4 / SRS-120.3: a new account owns and wears the default card,
 -- chip and profile outline. A trigger does it in the same transaction as the
@@ -983,6 +1001,8 @@ CREATE TABLE daily_login_box_claims (
     CONSTRAINT chk_daily_login_box_claims_cooldown
         CHECK (next_available_at = claimed_at + INTERVAL '24 hours')
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE daily_login_box_claims ENABLE ROW LEVEL SECURITY;
 
 CREATE INDEX ix_daily_login_box_claims_player
     ON daily_login_box_claims (player_id, next_available_at DESC);

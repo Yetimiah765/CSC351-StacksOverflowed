@@ -51,6 +51,7 @@ DROP TABLE IF EXISTS daily_login_box_claims    CASCADE;
 DROP TABLE IF EXISTS blind_box_purchases       CASCADE;
 DROP TABLE IF EXISTS blind_box_rewards         CASCADE;
 DROP TABLE IF EXISTS blind_boxes               CASCADE;
+DROP TABLE IF EXISTS player_characters         CASCADE;
 DROP TABLE IF EXISTS player_equipped_cosmetics CASCADE;
 DROP TABLE IF EXISTS player_cosmetics          CASCADE;
 DROP TABLE IF EXISTS cosmetics                 CASCADE;
@@ -448,6 +449,22 @@ CREATE TABLE player_cosmetics (
 );
 -- Only the server reads or writes it (row level security on, no policies).
 ALTER TABLE player_cosmetics ENABLE ROW LEVEL SECURITY;
+
+-- Table: player_characters
+-- Reviewed by: JN (Jeremiah Nicols)
+-- Purpose: Stores which person each player walks the 3D casino floor as (lib/characters.ts). No row means Michelle.
+CREATE TABLE player_characters (
+    player_id     INTEGER      PRIMARY KEY
+                  REFERENCES players(player_id) ON DELETE CASCADE,
+    character_id  VARCHAR(30)  NOT NULL,
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_player_characters_character_id
+        CHECK (character_id IN ('michelle', 'adam', 'bryce', 'david', 'elizabeth', 'james', 'joe', 'josh', 'leonard', 'louise', 'megan', 'remy', 'sophie', 'suzie'))
+);
+
+ALTER TABLE player_characters ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON player_characters FROM anon, authenticated;
 
 -- Table: player_equipped_cosmetics
 -- Reviewed by: JO (James Ortiz)
@@ -3482,6 +3499,23 @@ CREATE TABLE slot_spins (
 
 COMMENT ON COLUMN slot_spins.payout IS
     'Coins the spin paid: the bet times the matched paytable row''s multiplier, or 0 (SRS-309.1).';
+
+-- RLS, CL, Secure the slot_spins table (supabase/rls-slot-spins.sql): a
+-- logged-in player may read only their own spins (SRS-NFR-106), through
+-- current_player_id(). No insert, update or delete policy: only
+-- fn_spin_slots, as service_role, writes spins (SRS-307.2, SRS-307.3), a
+-- spin never changes (SRS-309.6), and rows go only with the player's
+-- account. anon gets nothing.
+ALTER TABLE slot_spins ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Players can read their own slot spins"
+    ON slot_spins
+    FOR SELECT
+    TO authenticated
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT current_player_id())
+    );
 
 -- Spins the slot machine for one player as one transaction (SRS-307.2):
 -- validates the bet, deducts it, turns the three reel rolls into symbols,

@@ -7,3 +7,6 @@ tsconfig.tsbuildinfo
 
 # Keys for a throwaway Supabase project the RLS attack tests can target
 .env.rls-copy
+
+# Mixamo FBX downloads for npm run characters:add (only the converted .glb files are committed)
+characters-fbx/

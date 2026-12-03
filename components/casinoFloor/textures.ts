@@ -382,6 +382,36 @@ export function softShadowTexture() {
 }
 
 /**
+ * A soft shadow for a floor patch (SRS-107.16), fully dark in the middle and
+ * fading to nothing at the edge: round (for a table, stool or dealer) or a
+ * box with soft edges (for a chair or machine). Its strength is the
+ * material's opacity, so both kinds match.
+ */
+export function floorShadowTexture(round: boolean) {
+  const size = 128;
+  const { element, ctx } = canvas(size, size);
+  if (round) {
+    const shade = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    shade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    shade.addColorStop(0.45, 'rgba(0, 0, 0, 0.85)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, size, size);
+  } else {
+    // Nested boxes, each inset a little more: a box shadow whose edges fade
+    // over the outer 30%. The i-th layer's alpha, 1 / (steps - i), makes the
+    // darkness build up evenly, reaching fully dark inside the last box.
+    const steps = 16;
+    for (let i = 0; i < steps; i++) {
+      const inset = (i / steps) * size * 0.3;
+      ctx.fillStyle = `rgba(0, 0, 0, ${1 / (steps - i)})`;
+      ctx.fillRect(inset, inset, size - 2 * inset, size - 2 * inset);
+    }
+  }
+  return texture(element);
+}
+
+/**
  * The soft shadow of a curved desk on the floor: an arc `radius` metres out
  * from the middle of a square `size` metres across, `span` radians long and
  * centred on +x (angles towards +y on the canvas, +z in the world).

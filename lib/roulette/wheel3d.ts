@@ -60,11 +60,11 @@ type Vec3 = [number, number, number];
 
 /** The table's measurements, in metres, shared by the scene and the camera. */
 export const TABLE = {
-  width: 2.6,
+  width: 3.0,
   depth: 1.25,
   height: 0.78,
   /** The wheel's middle, at the table's left end. */
-  wheel: [-0.78, 0.86, 0] as Vec3,
+  wheel: [-0.85, 0.86, 0] as Vec3,
   /** The radius the pockets' middles sit at, and the height of their floor. */
   pocketRadius: 0.38,
   pocketHeight: 0.985,
@@ -86,13 +86,14 @@ export interface CameraPose {
 }
 
 /**
- * Seated at the table on the player's side, looking down over the wheel. It
- * sits in the top half of the view, since the page lays the betting board
- * over the bottom half, where the printed layout is.
+ * Seated at the table on the player's side, looking down over the whole of
+ * it: the wheel on the left and the betting layout, where bets are placed by
+ * clicking, on the right. The page keeps its controls to a strip along the
+ * bottom of the view and the corners above the table.
  */
 export const SEAT_VIEW: CameraPose = {
-  position: [-0.7, 2.3, 2.25],
-  target: [-0.74, 0.79, 0.4],
+  position: [0, 2.95, 1.5],
+  target: [0, 0.78, 0.04],
 };
 
 /**

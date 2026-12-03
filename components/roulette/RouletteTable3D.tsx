@@ -12,11 +12,20 @@
 // (SRS-303.4), and `onStopped` fires as it pulls back out (SRS-303.1). The
 // stop runs on a timer, not on frames, so a hidden tab still finishes.
 
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { carpetTexture } from '../casinoFloor/textures';
-import { WHEEL_ORDER, pocketColor } from '../../lib/roulette/bets';
+import { CHIP_VALUES, WHEEL_ORDER, pocketColor, spotKey, spotWins, type BetSpot } from '../../lib/roulette/bets';
+import {
+  LAYOUT_HEIGHT,
+  LAYOUT_PLANE,
+  LAYOUT_SIZE,
+  LAYOUT_SPOTS,
+  spotAtUv,
+  spotOnTable,
+  type LayoutSpot,
+} from '../../lib/roulette/layout3d';
 import { CLOSEUP_MS, CLOSEUP_ZOOM_MS, SPIN_MS } from '../../lib/roulette/wheel';
 import {
   MARKER_ANGLE,
@@ -48,7 +57,8 @@ type Phase = 'idle' | 'spinning' | 'closeup' | 'leaving';
 
 /** The camera's view, top to bottom, and the least it may show across (for narrow screens), in degrees. */
 const BASE_FOV = 42;
-const SIDE_FOV = 46;
+const SIDE_FOV = 64;
+const MAX_FOV = 60;
 
 /** A canvas-backed texture, colour-managed like the floor's. */
 function canvasTexture(element: HTMLCanvasElement) {
@@ -107,10 +117,13 @@ function pocketRingTexture() {
   return canvasTexture(element);
 }
 
-/** The betting layout printed on the felt: 0, three lines of twelve, the columns, dozens and even-money spots. */
+/**
+ * The betting layout printed on the felt, painted from LAYOUT_SPOTS: the same
+ * rectangles a click is matched against (spotAtUv()), so what the player
+ * sees is what they bet on.
+ */
 function layoutTexture() {
-  const W = 1536;
-  const H = 640;
+  const { width: W, height: H } = LAYOUT_SIZE;
   const element = document.createElement('canvas');
   element.width = W;
   element.height = H;
@@ -122,40 +135,23 @@ function layoutTexture() {
     ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.035})`;
     ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
   }
-  const left = 150;
-  const top = 60;
-  const cell = 95;
-  const rowH = 120;
   ctx.strokeStyle = '#f1e6c8';
   ctx.lineWidth = 4;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const box = (x: number, y: number, w: number, h: number, label: string, fill?: string, size = 44) => {
-    if (fill) {
-      ctx.fillStyle = fill;
+  for (const { spot, x, y, w, h, label } of LAYOUT_SPOTS) {
+    if (spot.type === 'Number') {
+      ctx.fillStyle = POCKET_FILL[pocketColor(spot.number)];
       ctx.fillRect(x, y, w, h);
     }
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = `bold ${size}px Arial`;
+    ctx.font = `bold ${spot.type === 'Number' ? (spot.number === 0 ? 56 : 44) : label === '2:1' ? 36 : 36}px Arial`;
     ctx.fillText(label, x + w / 2, y + h / 2);
-  };
-  box(left - 110, top, 110, rowH * 3, '0', POCKET_FILL.green, 56);
-  for (let n = 1; n <= 36; n++) {
-    const col = Math.ceil(n / 3) - 1;
-    const row = 2 - ((n - 1) % 3);
-    box(left + col * cell, top + row * rowH, cell, rowH, String(n), POCKET_FILL[pocketColor(n)]);
-  }
-  for (let r = 0; r < 3; r++) box(left + 12 * cell, top + r * rowH, 120, rowH, '2:1', undefined, 36);
-  const dozenY = top + rowH * 3;
-  ['1st 12', '2nd 12', '3rd 12'].forEach((label, i) => box(left + i * 4 * cell, dozenY, cell * 4, 80, label, undefined, 38));
-  const evenY = dozenY + 80;
-  ['1-18', 'EVEN', '', '', 'ODD', '19-36'].forEach((label, i) => {
-    box(left + i * 2 * cell, evenY, cell * 2, 80, label, undefined, 34);
-    if (i === 2 || i === 3) {
-      const cx = left + i * 2 * cell + cell;
-      const cy = evenY + 40;
-      ctx.fillStyle = i === 2 ? POCKET_FILL.red : POCKET_FILL.black;
+    if (spot.type === 'Red' || spot.type === 'Black') {
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      ctx.fillStyle = spot.type === 'Red' ? POCKET_FILL.red : POCKET_FILL.black;
       ctx.beginPath();
       ctx.moveTo(cx, cy - 28);
       ctx.lineTo(cx + 44, cy);
@@ -165,8 +161,83 @@ function layoutTexture() {
       ctx.fill();
       ctx.stroke();
     }
-  });
+  }
   return canvasTexture(element);
+}
+
+const CHIP_FILL: Record<number, string> = { 5: '#dc2626', 10: '#2563eb', 25: '#059669', 50: '#f97316', 100: '#3f3f46' };
+
+/** The colour of the biggest chip in an amount, as the 2D board shows it. */
+function chipFill(amount: number): string {
+  const top = [...CHIP_VALUES].reverse().find((value) => amount >= value) ?? 5;
+  return CHIP_FILL[top];
+}
+
+/** A chip's top face: its colour, white edge marks and the amount. */
+function chipFaceTexture(amount: number, fill: string) {
+  const size = 128;
+  const element = document.createElement('canvas');
+  element.width = element.height = size;
+  const ctx = element.getContext('2d')!;
+  const c = size / 2;
+  ctx.fillStyle = fill;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 12;
+  ctx.setLineDash([16, 14]);
+  ctx.beginPath();
+  ctx.arc(c, c, c - 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(c, c, c * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111827';
+  ctx.font = `bold ${amount >= 100 ? 40 : 48}px Arial`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(amount), c, c + 2);
+  return canvasTexture(element);
+}
+
+const CHIP_RADIUS = 0.036;
+const CHIP_HEIGHT = 0.008;
+
+/** A bet on the felt: a short stack of chips with the amount on top, ringed green if it's riding (SRS-305.4). */
+function BetStack({ amount, riding, x, z }: { amount: number; riding: boolean; x: number; z: number }) {
+  const fill = chipFill(amount);
+  const face = useMemo(() => chipFaceTexture(amount, fill), [amount, fill]);
+  const count = Math.min(6, Math.max(1, Math.round(amount / 25)));
+  return (
+    <group position={[x, LAYOUT_HEIGHT, z]}>
+      {Array.from({ length: count }, (_, i) => (
+        <mesh key={i} position={[(i % 2) * 0.0015, CHIP_HEIGHT * (i + 0.5), 0]} castShadow>
+          <cylinderGeometry args={[CHIP_RADIUS, CHIP_RADIUS, CHIP_HEIGHT, 28]} />
+          <meshStandardMaterial attach="material-0" color={fill} roughness={0.5} />
+          <meshStandardMaterial attach="material-1" map={i === count - 1 ? face : null} color={i === count - 1 ? '#ffffff' : fill} roughness={0.5} />
+          <meshStandardMaterial attach="material-2" color={fill} roughness={0.5} />
+        </mesh>
+      ))}
+      {riding && (
+        <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[CHIP_RADIUS + 0.006, CHIP_RADIUS + 0.013, 32]} />
+          <meshBasicMaterial color="#34d399" toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/** A glow laid over one betting spot: white while hovered, gold when it won. */
+function SpotGlow({ spot, color, opacity }: { spot: LayoutSpot; color: string; opacity: number }) {
+  const [x, z, w, d] = spotOnTable(spot);
+  return (
+    <mesh position={[x, LAYOUT_HEIGHT + 0.001, z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[w * 0.96, d * 0.94]} />
+      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
 }
 
 function Wood({ color = WOOD }: { color?: string }) {
@@ -187,10 +258,49 @@ function Floor() {
   );
 }
 
-/** The table: a wooden body, the printed felt, a padded rail on the player's side. */
-function Table() {
+export interface TableBet3D {
+  spot: BetSpot;
+  amount: number;
+  riding: number;
+}
+
+/**
+ * The table: a wooden body, the felt, the printed layout and a padded rail on
+ * the player's side. The layout takes the player's bets: a click on a spot
+ * calls `onPlace` with it (the page applies the same rules as its 2D board),
+ * hovering lights the spot, the bets sit on it as chips, and once a spin's
+ * result is shown its winning spots glow (SRS-303.2).
+ */
+function Table({
+  bets,
+  onPlace,
+  canBet,
+  winning,
+}: {
+  bets: TableBet3D[];
+  onPlace?: (spot: BetSpot) => void;
+  canBet: boolean;
+  winning: number | null;
+}) {
   const felt = useMemo(() => layoutTexture(), []);
+  const [hovered, setHovered] = useState<LayoutSpot | null>(null);
   const { width, depth, height } = TABLE;
+  const interactive = canBet && Boolean(onPlace);
+
+  useEffect(() => {
+    if (!interactive) setHovered(null);
+  }, [interactive]);
+  useEffect(() => {
+    document.body.style.cursor = interactive && hovered ? 'pointer' : '';
+    return () => {
+      document.body.style.cursor = '';
+    };
+  }, [interactive, hovered]);
+
+  function pick(e: ThreeEvent<PointerEvent | MouseEvent>) {
+    return e.uv ? spotAtUv(e.uv.x, e.uv.y) : null;
+  }
+
   return (
     <group>
       <mesh position={[0, height / 2, 0]} castShadow receiveShadow>
@@ -201,10 +311,38 @@ function Table() {
         <planeGeometry args={[width - 0.1, depth - 0.1]} />
         <meshPhysicalMaterial color={FELT} roughness={0.92} sheen={1} sheenColor="#5fbf86" sheenRoughness={0.55} />
       </mesh>
-      <mesh position={[0.42, height + 0.004, 0.05]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[1.62, 0.68]} />
+      <mesh
+        position={[LAYOUT_PLANE.x, LAYOUT_HEIGHT, LAYOUT_PLANE.z]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+        onPointerMove={(e) => {
+          if (!interactive) return;
+          e.stopPropagation();
+          const spot = pick(e);
+          setHovered((prev) => (prev?.spot === spot?.spot ? prev : spot));
+        }}
+        onPointerOut={() => setHovered(null)}
+        onClick={(e) => {
+          if (!interactive) return;
+          e.stopPropagation();
+          const spot = pick(e);
+          if (spot) onPlace?.(spot.spot);
+        }}
+      >
+        <planeGeometry args={[LAYOUT_PLANE.width, LAYOUT_PLANE.depth]} />
         <meshPhysicalMaterial map={felt} roughness={0.92} sheen={1} sheenColor="#5fbf86" sheenRoughness={0.55} />
       </mesh>
+      {winning !== null &&
+        LAYOUT_SPOTS.filter((s) => spotWins(s.spot, winning)).map((s) => (
+          <SpotGlow key={spotKey(s.spot)} spot={s} color="#fde047" opacity={0.38} />
+        ))}
+      {interactive && hovered && <SpotGlow spot={hovered} color="#ffffff" opacity={0.28} />}
+      {bets.map((bet) => {
+        const at = LAYOUT_SPOTS.find((s) => spotKey(s.spot) === spotKey(bet.spot));
+        if (!at) return null;
+        const [x, z] = spotOnTable(at);
+        return <BetStack key={spotKey(bet.spot)} amount={bet.amount} riding={bet.riding > 0} x={x} z={z} />;
+      })}
       {/* Padded leather rail along the player's side */}
       <mesh position={[0, height + 0.03, depth / 2 - 0.02]} rotation={[0, 0, Math.PI / 2]} castShadow>
         <capsuleGeometry args={[0.055, width - 0.1, 8, 16]} />
@@ -302,16 +440,23 @@ function CameraRig({ pose }: { pose: React.MutableRefObject<() => CameraPose> })
   const camera = useThree((state) => state.camera) as THREE.PerspectiveCamera;
   const aspect = useThree((state) => state.size.width / Math.max(1, state.size.height));
   const look = useMemo(() => new THREE.Vector3(), []);
-  // On a tall, narrow screen (a phone) widen the view so the whole wheel still fits across it.
-  useEffect(() => {
-    const across = THREE.MathUtils.degToRad(SIDE_FOV);
-    const tall = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(across / 2) / aspect));
-    camera.fov = Math.min(80, Math.max(BASE_FOV, tall));
+  // On a tall, narrow screen (a phone) widen the view a little, then pull the
+  // camera back along its line of sight until the table fits across it.
+  const pullBack = useMemo(() => {
+    const fov = Math.min(MAX_FOV, Math.max(BASE_FOV, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(SIDE_FOV) / 2) / aspect))));
+    camera.fov = fov;
     camera.updateProjectionMatrix();
+    const halfAcross = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * aspect);
+    const distance = Math.hypot(...SEAT_VIEW.position.map((v, i) => v - SEAT_VIEW.target[i]));
+    return Math.max(1, (TABLE.width / 2 + 0.15) / Math.tan(halfAcross) / distance);
   }, [aspect, camera]);
   useFrame(() => {
     const { position, target } = pose.current();
-    camera.position.set(...position);
+    camera.position.set(
+      target[0] + (position[0] - target[0]) * pullBack,
+      target[1] + (position[1] - target[1]) * pullBack,
+      target[2] + (position[2] - target[2]) * pullBack,
+    );
     look.set(...target);
     camera.lookAt(look);
   });
@@ -330,10 +475,22 @@ export default function RouletteTable3D({
   target,
   spinId,
   onStopped,
+  bets = [],
+  onPlace,
+  canBet = false,
+  winning = null,
 }: {
   target: number | null;
   spinId: number;
   onStopped: () => void;
+  /** The bets on the table, drawn as chips on their spots. */
+  bets?: TableBet3D[];
+  /** Called with the spot the player clicked on the felt. */
+  onPlace?: (spot: BetSpot) => void;
+  /** Whether the felt takes bets now (not mid-spin, SRS-301.2). */
+  canBet?: boolean;
+  /** The last result's number, to light its winning spots, or null. */
+  winning?: number | null;
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
   const onStoppedRef = useRef(onStopped);
@@ -403,8 +560,7 @@ export default function RouletteTable3D({
         dpr={[1, 1.75]}
         camera={{ fov: BASE_FOV, near: 0.05, far: 60, position: SEAT_VIEW.position }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
-        aria-label="Roulette table and wheel"
-        role="img"
+        aria-label="Roulette table and wheel. Click a spot on the layout to bet on it."
       >
         <color attach="background" args={['#07060a']} />
         <fog attach="fog" args={['#07060a', 4, 11]} />
@@ -425,7 +581,7 @@ export default function RouletteTable3D({
         />
         <pointLight position={[TABLE.wheel[0], 2.2, 0.6]} intensity={6} distance={4} color="#ffd9a0" />
         <Floor />
-        <Table />
+        <Table bets={bets} onPlace={onPlace} canBet={canBet} winning={phase === 'spinning' ? null : winning} />
         <Wheel rotation={rotation} showBall={showBall} />
         <CameraRig pose={pose} />
       </Canvas>

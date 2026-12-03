@@ -120,8 +120,14 @@ export default function RoulettePage() {
   const rideRef = useRef(false);
   // SRS-302.9: whether this browser can draw the 3D table (null until checked).
   const [threeD, setThreeD] = useState<boolean | null>(null);
+  // SRS-302.9: the flat board, folded away while bets go on the 3D felt.
+  const [showBoard, setShowBoard] = useState(false);
 
-  useEffect(() => setThreeD(canDraw3d()), []);
+  useEffect(() => {
+    setThreeD(canDraw3d());
+    // On a phone the spots printed on the 3D felt are too small to tap, so the flat board starts open there.
+    setShowBoard(window.innerWidth < 768);
+  }, []);
 
   // SRS-301.10 / SRS-108.3: only signed-in players can play; guests log in first.
   useEffect(() => {
@@ -485,6 +491,34 @@ export default function RoulettePage() {
     </div>
   );
 
+  // SRS-303.1, SRS-303.5: the result, compact enough for the 3D page's top bar.
+  const resultChip = spinning ? (
+    <span className="rounded-full bg-amber-900/70 px-3 py-1 text-sm font-semibold text-amber-200">No more bets…</span>
+  ) : lastSpin ? (
+    <span
+      key={resultCount}
+      className={`flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/70 py-0.5 pl-0.5 pr-3 ${
+        outcome?.mood === 'win' ? 'roulette-card-win' : outcome?.mood === 'loss' ? 'roulette-card-loss' : ''
+      }`}
+    >
+      <span
+        className={`flex h-8 w-8 items-center justify-center rounded-full border-2 border-yellow-300 text-sm font-bold ${
+          POCKET_BG[pocketColor(lastSpin.number)]
+        }`}
+      >
+        {lastSpin.number}
+      </span>
+      <span className="text-xs capitalize text-slate-300">{pocketColor(lastSpin.number)}</span>
+      <span className={`text-sm font-bold ${net > 0 ? 'text-emerald-300' : net < 0 ? 'text-red-300' : 'text-slate-200'}`}>
+        {outcome?.mood === 'win'
+          ? `Won ${outcome.amount.toLocaleString()}`
+          : outcome?.mood === 'loss'
+            ? `Lost ${outcome.amount.toLocaleString()}`
+            : 'Broke even'}
+      </span>
+    </span>
+  ) : null;
+
   // SRS-302.9: the table in 3D behind everything, seen from the seat, with
   // the controls laid over it, as the casino floor lays its prompts over the
   // room. Until the browser's been checked (threeD null) only the dark room
@@ -493,15 +527,40 @@ export default function RoulettePage() {
     return (
       <main className="relative min-h-page bg-[#07060a] text-slate-100">
         <div className="fixed inset-x-0 bottom-0 top-16 z-0">
-          {threeD && <RouletteTable3D target={target} spinId={spinId} onStopped={handleStopped} />}
+          {threeD && (
+            <RouletteTable3D
+              target={target}
+              spinId={spinId}
+              onStopped={handleStopped}
+              bets={pending}
+              onPlace={placeChip}
+              canBet={!spinning}
+              winning={lastSpin?.number ?? null}
+            />
+          )}
           {banner}
         </div>
         <div className="pointer-events-none relative z-10 flex min-h-page flex-col px-4 py-4">
-          {/* A slim bar, so the wheel shows between it and the betting board */}
+          {/* A slim bar over the table: the result and recent numbers live in it, so
+              nothing but the bottom strip covers the table */}
           <div className="pointer-events-auto mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-slate-950/60 px-3 py-2 backdrop-blur-sm">
             <BackToHome />
             <h1 className="text-xl font-semibold tracking-tight">Roulette</h1>
-            <p className="hidden text-xs text-emerald-200/70 md:block">European wheel · single zero · bets up to {MAX_TOTAL_BET} coins a spin</p>
+            {resultChip}
+            {history.length > 0 && (
+              <div className="hidden items-center gap-1 sm:flex" aria-label="Recent numbers">
+                {history.slice(0, 8).map((n, i) => (
+                  <span
+                    key={i}
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[0.65rem] font-bold ${POCKET_BG[pocketColor(n)]} ${
+                      i === 0 ? 'ring-2 ring-yellow-300' : 'opacity-75'
+                    }`}
+                  >
+                    {n}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="ml-auto flex gap-4 text-sm">
               <span>
                 <span className="text-slate-400">Available </span>
@@ -513,16 +572,11 @@ export default function RoulettePage() {
               </span>
             </div>
           </div>
-          {/* On a wide screen the result sits top left and the last spin's bets top
-              right, either side of the wheel, out of the page's flow, so they never
-              push the board (and Spin) down. On a narrow one they stack above it. */}
-          {/* On a narrow screen the board would cover the wheel: leave room for it */}
-          <div aria-hidden className="h-[38vh] shrink-0 lg:hidden" />
+          {/* On a narrow screen leave room to see the table above the controls */}
+          <div aria-hidden className="h-[45vh] shrink-0 lg:hidden" />
+          {/* The last spin's bets sit top right, over the floor behind the table, out
+              of the page's flow on a wide screen so they never push the controls down */}
           <div className="relative mx-auto mt-3 flex w-full max-w-6xl flex-1 flex-col justify-end gap-4">
-            <aside className="pointer-events-auto order-last flex w-full flex-col gap-3 lg:absolute lg:left-0 lg:top-0 lg:order-none lg:max-w-[18rem]">
-              {resultCard}
-              {recentNumbers && <div className="rounded-2xl bg-slate-950/60 p-3 backdrop-blur-sm">{recentNumbers}</div>}
-            </aside>
             {lastSpinBets && (
               <aside className="pointer-events-auto order-last max-h-60 w-full overflow-y-auto rounded-2xl lg:absolute lg:right-0 lg:top-0 lg:order-none lg:max-w-[18rem]">
                 {lastSpinBets}
@@ -530,7 +584,22 @@ export default function RoulettePage() {
             )}
             <section className="pointer-events-auto flex min-w-0 flex-col gap-3">
               {alert}
-              {bettingTable}
+              {/* Bets go on the 3D felt itself. The flat board is still here, folded
+                  away, for the keyboard and screen readers (SRS-NFR-109). */}
+              {showBoard && bettingTable}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="rounded-full bg-slate-950/70 px-3 py-1 text-xs text-slate-300 backdrop-blur-sm">
+                  {spinning ? 'No more bets…' : 'Pick a chip, then click a spot on the table to bet.'}
+                </p>
+                <button
+                  type="button"
+                  aria-expanded={showBoard}
+                  onClick={() => setShowBoard((open) => !open)}
+                  className="rounded-full border border-white/20 bg-slate-950/70 px-3 py-1 text-xs font-semibold text-slate-200 backdrop-blur-sm hover:bg-white/10"
+                >
+                  {showBoard ? 'Hide betting board' : 'Show betting board'}
+                </button>
+              </div>
               {controls}
             </section>
           </div>

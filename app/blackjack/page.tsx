@@ -16,6 +16,7 @@ import {
   type BlackjackHistoryEntry,
   type BlackjackMove,
 } from "../../lib/blackjack";
+import { suggestionFee } from "../../lib/blackjackAdvice";
 import { forgetRefusedLogin, getPlayerToken } from "../../lib/playerToken";
 
 // The blackjack room (SRS-901 - SRS-908). The server deals and plays every
@@ -23,7 +24,8 @@ import { forgetRefusedLogin, getPlayerToken } from "../../lib/playerToken";
 // player's moves and draws what comes back: the dealer's face-down card and
 // the deck never reach the browser. A refresh picks up the hand in play from
 // GET /api/blackjack, which reads it from the database, on any device.
-// The AI assistant is still a placeholder.
+// The AI assistant (SRS-1001 - SRS-1004) asks POST /api/blackjack/suggest
+// for the hand being played, for a fee of 10% of that hand's bet.
 // Styled to match the home page and the poker table (slate panels, emerald
 // accents, wood-rail felt). The coin balance lives in the nav bar, so it
 // isn't repeated here.
@@ -332,6 +334,13 @@ export default function BlackjackPage() {
   const [error, setError] = useState<string | null>(null);
   // Good news to show, like the bet of a lost hand coming back.
   const [notice, setNotice] = useState<string | null>(null);
+  // The AI assistant's last suggestion, for the round it was asked on.
+  const [suggestion, setSuggestion] = useState<{
+    handId: number;
+    move: BlackjackMove;
+    label: string;
+    fee: number;
+  } | null>(null);
 
   const chipTotal = betChips.reduce((sum, chip) => sum + chip, 0);
   const typedAmount = typed ? Number(typed) : 0;
@@ -524,6 +533,32 @@ export default function BlackjackPage() {
         : undefined;
   const activeHand = inPlay && hand.active !== null ? hand.hands[hand.active] : undefined;
 
+  // SRS-1001.1: the suggestion fee, 10% of the bet of the hand being played.
+  const fee = activeHand ? suggestionFee(activeHand.bet) : null;
+  const shownSuggestion = suggestion && inPlay && suggestion.handId === hand.handId ? suggestion : null;
+  const suggestAllowed = inPlay && !busy && activeHand !== undefined;
+
+  async function getSuggestion() {
+    if (!hand || hand.finished || busy || fee === null) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const { res, data } = await post("/api/blackjack/suggest", { handId: hand.handId });
+      if (!res.ok) {
+        setError(data.error ?? "Could not get a suggestion. Please try again.");
+        return;
+      }
+      setSuggestion({ handId: data.handId, fee: data.fee, ...data.suggestion });
+      // SRS-1001.1: the fee was taken from the balance.
+      notifyBalanceChanged();
+    } catch {
+      setError("Could not reach the server. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function newHand() {
     setHand(null);
     setError(null);
@@ -585,12 +620,17 @@ export default function BlackjackPage() {
                 </span>
                 AI assistant
               </h2>
-              <p className="mt-2 text-sm text-slate-400">Stuck on a hand? Ask for a suggestion on your next move.</p>
+              <p className="mt-2 text-sm text-slate-400">
+                Stuck on a hand? Ask for a suggestion on your next move. It costs 10% of your hand&apos;s bet.
+              </p>
               <button
-                disabled
-                className="mt-3 cursor-not-allowed rounded-xl bg-emerald-400 py-2.5 text-sm font-semibold text-slate-950 opacity-60 shadow-lg shadow-emerald-500/20 sm:mt-auto"
+                type="button"
+                onClick={getSuggestion}
+                disabled={!suggestAllowed}
+                className="mt-3 rounded-xl bg-emerald-400 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-emerald-400 sm:mt-auto"
               >
                 Get suggestion
+                {fee !== null ? <span className="ml-1.5 font-medium tabular-nums">({fee.toLocaleString()} coins)</span> : null}
               </button>
             </div>
 
@@ -599,10 +639,19 @@ export default function BlackjackPage() {
               className="flex min-h-[7.5rem] flex-col justify-center rounded-2xl border border-dashed border-white/10 bg-black/20 px-5 py-4"
             >
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Suggestion</p>
-              <p className="mt-1 text-2xl font-bold text-slate-600">—</p>
-              <p className="mt-1 text-sm text-slate-500">
-                The assistant&apos;s recommended move and the reason for it will appear here.
-              </p>
+              {shownSuggestion ? (
+                <>
+                  <p className="mt-1 text-2xl font-bold text-emerald-300">{shownSuggestion.label}</p>
+                  <p className="mt-2 text-xs text-slate-500">Paid {shownSuggestion.fee.toLocaleString()} coins.</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-2xl font-bold text-slate-600">—</p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    The assistant&apos;s recommended move and the reason for it will appear here.
+                  </p>
+                </>
+              )}
             </div>
           </section>
 

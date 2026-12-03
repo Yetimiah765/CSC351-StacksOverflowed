@@ -196,6 +196,7 @@ import { GET } from '../../app/api/blackjack/route';
 import { POST as deal } from '../../app/api/blackjack/deal/route';
 import { POST as act } from '../../app/api/blackjack/action/route';
 import { GET as history } from '../../app/api/blackjack/history/route';
+import { POST as suggest } from '../../app/api/blackjack/suggest/route';
 import { clearBusy, finishBusy, startBusy, type RoundState } from '../../app/api/blackjack/hands';
 
 function resetTable(table: ReturnType<typeof makeTableMock>) {
@@ -991,5 +992,56 @@ describe('Profile money won and lost (SRS-117, SRS-118)', () => {
 
     expect(response.status).toBe(200);
     expect(tables.players.update).toHaveBeenCalledWith({ balance: 1050 });
+  });
+});
+
+describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', () => {
+  const ask = (body: unknown = { handId: 4, step: 0 }) => suggest(req('/suggest', body));
+
+  it('takes 10% of the hand’s bet and returns the suggested move (SRS-1001.1)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(950);
+
+    const response = await ask();
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 945 });
+    expect(body).toMatchObject({ fee: 5, balance: 945, handId: 4 });
+    expect(body.suggestion).toMatchObject({ move: 'hit', label: 'Hit' });
+    // The hidden cards stay hidden.
+    expect(JSON.stringify(body)).not.toContain('6c');
+    expect(JSON.stringify(body)).not.toContain('5s');
+  });
+
+  it('rounds the fee up to whole coins (SRS-1001.1)', async () => {
+    signedIn();
+    handsTable.rows.push(handRow({ round_state: { ...roundOf(['Ts', '6h'], ['Kd', '6c'], ['5s']), bet: 25 } }));
+    hasBalance(975);
+
+    const body = await (await ask()).json();
+
+    expect(body.fee).toBe(3);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 972 });
+  });
+
+  it('suggests Double only when the coins left after the fee cover another bet', async () => {
+    signedIn();
+    handInPlay(['5s', '6h'], ['9d', '6c'], ['5c']);
+    hasBalance(100);
+
+    expect((await (await ask()).json()).suggestion.move).toBe('double');
+
+    signedIn();
+    hasBalance(50);
+
+    expect((await (await ask()).json()).suggestion.move).toBe('hit');
+  });
+
+  it('rejects a bad body and a missing session', async () => {
+    signedIn();
+    expect((await ask({ handId: 'x' })).status).toBe(400);
+    expect((await suggest(req('/suggest', { handId: 4, step: 0 }, null))).status).toBe(401);
   });
 });

@@ -1,0 +1,73 @@
+import { getSupabaseClient } from '../../../../lib/supabase';
+import { canDouble, canSplit, handStake } from '../../../../lib/blackjack';
+import { MOVE_LABELS, suggestMove, suggestionFee } from '../../../../lib/blackjackAdvice';
+import { requirePlayerId } from '../auth';
+import { changeBalance, finishBusy, getHand, startBusy } from '../hands';
+
+// The AI assistant (SRS-1001 - SRS-1004). Body: { handId }, the round in
+// play. Takes the fee, 10% of the active hand's bet rounded up to whole
+// coins (SRS-1001.1, suggestionFee()), then returns the basic-strategy move
+// for the hand being played (lib/blackjackAdvice.ts): Double and Split are
+// only suggested when the rules allow them and the balance left after the
+// fee covers another bet. Nothing about the round changes.
+// Returns { suggestion: { move, label }, fee, balance, handId }.
+// The fee is not part of the round, so it isn't in the hand history or the
+// profile's money won and lost.
+export async function POST(request: Request) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+
+  const { playerId, errorResponse } = await requirePlayerId(request, supabase);
+  if (errorResponse) return errorResponse;
+
+  let body: { handId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: 'Invalid request body.' }, { status: 400 });
+  }
+
+  const { handId } = body ?? {};
+  if (typeof handId !== 'number' || !Number.isSafeInteger(handId)) {
+    return Response.json({ error: 'Send the handId of the hand to get a suggestion for.' }, { status: 400 });
+  }
+
+  // Shares the moves' busy flag, so a suggestion and a move can't overlap.
+  if (!startBusy(playerId!)) {
+    return Response.json({ error: 'Your last move is still being played.' }, { status: 409 });
+  }
+
+  try {
+    const found = await getHand(supabase, playerId!);
+    if (!found.ok) return Response.json({ error: 'Unable to load your hand. Please try again.' }, { status: 500 });
+    const stored = found.hand;
+    if (!stored) return Response.json({ error: 'You have no hand in play.' }, { status: 404 });
+    if (stored.handId !== handId) {
+      return Response.json({ error: 'That hand already moved on, maybe in another tab.' }, { status: 409 });
+    }
+    const hand = stored.state.hands[stored.state.active];
+    const dealerUp = stored.state.dealerCards[0];
+    if (!hand || hand.done || !dealerUp) {
+      return Response.json({ error: 'There is no move to suggest right now.' }, { status: 409 });
+    }
+
+    // SRS-1001.1: the fee comes out of the balance as the suggestion is made.
+    const fee = suggestionFee(handStake(stored.bet, hand));
+    const taken = await changeBalance(supabase, playerId!, -fee);
+    if (!taken.ok) return Response.json({ error: taken.error }, { status: taken.status });
+
+    // Double and Split cost another original bet, from what's left.
+    const affordsAnother = taken.balance >= stored.bet;
+    const { move } = suggestMove(hand.cards, dealerUp, {
+      canDouble: canDouble(stored.state) && affordsAnother,
+      canSplit: canSplit(stored.state) && affordsAnother,
+    });
+
+    return Response.json(
+      { suggestion: { move, label: MOVE_LABELS[move] }, fee, balance: taken.balance, handId },
+      { status: 200 }
+    );
+  } finally {
+    finishBusy(playerId!);
+  }
+}

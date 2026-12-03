@@ -690,19 +690,27 @@ export function jackpotBoard() {
   return { texture: texture(element), ctx };
 }
 
-export function paintJackpotBoard(ctx: CanvasRenderingContext2D, amount: number) {
+/**
+ * Paints the jackpot board (SRS-107.12): the headline, the amount in LED
+ * digits and a footer line. `flash` lights the headline white, for the
+ * minute the board announces a win.
+ */
+export function paintJackpotBoard(
+  ctx: CanvasRenderingContext2D,
+  { amount, headline, footer, flash = false }: { amount: number; headline: string; footer: string; flash?: boolean },
+) {
   const w = 1024;
   const h = 320;
   ctx.fillStyle = '#07040c';
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = '#d4af37';
+  ctx.strokeStyle = flash ? '#fff7d6' : '#d4af37';
   ctx.lineWidth = 8;
   ctx.strokeRect(10, 10, w - 20, h - 20);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = '900 54px "Arial Black", Arial, sans-serif';
-  ctx.fillText('PROGRESSIVE JACKPOT', w / 2, 74);
+  ctx.fillStyle = flash ? '#ffffff' : '#fbbf24';
+  ctx.font = `900 ${Math.round(fitText(ctx, headline, '900', 54, w - 80, '"Arial Black", Arial, sans-serif'))}px "Arial Black", Arial, sans-serif`;
+  ctx.fillText(headline, w / 2, 74);
   // LED digits: a faint grid of unlit segments behind the lit amount.
   const text = amount.toLocaleString('en-US');
   ctx.font = '900 140px "Courier New", monospace';
@@ -713,9 +721,9 @@ export function paintJackpotBoard(ctx: CanvasRenderingContext2D, amount: number)
   ctx.fillStyle = '#ff5a36';
   ctx.fillText(text, w / 2, 200);
   ctx.shadowBlur = 0;
-  ctx.font = '700 30px Arial, sans-serif';
   ctx.fillStyle = '#fde68a';
-  ctx.fillText('COINS  ·  ANY GAME CAN WIN IT', w / 2, 280);
+  ctx.font = `700 ${Math.round(fitText(ctx, footer, '700', 30, w - 80, 'Arial, sans-serif'))}px Arial, sans-serif`;
+  ctx.fillText(footer, w / 2, 280);
 }
 
 /** The inlay in the middle of the lobby's floor: a giant poker chip in marble and gold, with a compass star. */

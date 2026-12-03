@@ -1228,6 +1228,10 @@ flowchart LR
 
 *Traces to: UR-107, UR-202*
 
+**SRS-107.12, JO, Lobby jackpot board.** The lobby's progressive jackpot board shall show the same amount to everyone looking at it at the same moment, and shall carry on from that amount rather than starting over when the page is opened or reloaded. The amount shall grow unevenly, as bets would add to it, faster in the evening than overnight. Every 2 to 6 days it shall be shown as won: the board shall announce the win for a minute, then start again from 250,000 coins and show when it was last won and for how much. The board is for show; no game pays it out.
+
+*Traces to: UR-107*
+
 ### UR-108, JO – Select Game
 
 *User story: As a logged-in player, I want to select an available game from the home page, so that I can begin playing.*

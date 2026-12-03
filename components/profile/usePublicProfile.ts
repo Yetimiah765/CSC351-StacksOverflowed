@@ -9,9 +9,9 @@ export type PublicProfileStatus = 'loading' | 'ready' | 'not-found' | 'error';
 // Another player's public profile (UR-121), from the public route that only
 // ever returns the fields cleared for public viewing (SRS-NFR-106). Shared by
 // the profile page and the window over the poker table (SRS-121.14).
-// A profile opens only while the player sits at a poker table, or for the
-// player themself (SRS-121.2, bug #1129), so the viewer's login goes with
-// the request: that's how your own "View your public profile" link opens.
+// A profile opens only for players sitting at the same poker table, and for
+// the player themself (SRS-121.2, bug #1129), so the viewer's login goes with
+// the request: the server finds the viewer's seat, and their own profile, from it.
 export function usePublicProfile(playerId: string) {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [status, setStatus] = useState<PublicProfileStatus>('loading');

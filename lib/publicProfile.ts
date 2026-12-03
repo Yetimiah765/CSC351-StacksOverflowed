@@ -6,9 +6,10 @@ export function publicProfilePath(playerId: string | number): string {
   return `/players/${encodeURIComponent(String(playerId))}`;
 }
 
-// A profile opens only while the player sits at a poker table, or for the
-// player themself (SRS-121.2, bug #1129). Otherwise the page and the poker
-// table's window say this, which doesn't give away whether the player exists.
+// A profile opens only for players sitting at the same poker table, and for
+// the player themself (SRS-121.2, bug #1129). Otherwise the page and the
+// poker table's window say this, which doesn't give away whether the player
+// exists.
 export const PROFILE_NOT_OPEN_TITLE = 'Profile not available';
 export const PROFILE_NOT_OPEN =
-  "This player isn't at a poker table right now, or there's no such player. A player's public profile opens from their seat at a poker table while they're playing, and yours always opens from your own profile.";
+  "You can see another player's public profile only while you're both sitting at the same poker table. Yours always opens from your own profile.";

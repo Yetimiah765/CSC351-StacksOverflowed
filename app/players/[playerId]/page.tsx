@@ -6,9 +6,9 @@ import PublicProfileView from '../../../components/profile/PublicProfileView';
 import { usePublicProfile } from '../../../components/profile/usePublicProfile';
 import { PROFILE_NOT_OPEN, PROFILE_NOT_OPEN_TITLE } from '../../../lib/publicProfile';
 
-// Another player's public profile (UR-121). Anyone can open it, guests
-// included, while the player sits at a poker table, and you can always open
-// your own (SRS-121.2, bug #1129); what it shows, and why, is in
+// A player's public profile (UR-121). It opens for players sitting at the
+// same poker table as them, and you can always open your own (SRS-121.2, bug
+// #1129); what it shows, and why, is in
 // components/profile/PublicProfileView, which the window over the poker table
 // uses too (SRS-121.14).
 export default function PublicProfilePage() {

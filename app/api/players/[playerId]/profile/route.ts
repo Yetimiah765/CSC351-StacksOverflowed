@@ -12,9 +12,8 @@ import { serverError } from '../../../../../lib/serverError';
 // (SRS-121.4), photo (SRS-121.5), overall money won and lost (SRS-121.7,
 // SRS-121.8), and equipped (SRS-121.13) and owned (SRS-121.9) cosmetics.
 //
-// It opens only where the player can already be seen (SRS-121.2, bug
-// #1129): while they sit at a poker table, or for the player themself. See
-// mayShowProfile() below.
+// It opens only for players sitting at the same poker table, and for the
+// player themself (SRS-121.2, bug #1129). See mayShowProfile() below.
 //
 // Opts out of Next's static caching, or a changed profile would never show.
 export const dynamic = 'force-dynamic';
@@ -42,23 +41,30 @@ export interface PublicProfile {
 }
 
 /**
- * Whether this player's profile may be shown (SRS-121.2, bug #1129). Player
- * numbers count up from 1, so a profile that opened for any number let
- * anyone list every player. It opens only:
- * - while the player is sitting at a poker table (a poker_seats row), where
- *   everyone watching that table or the lobby already sees them, which is
- *   how the table's profile window opens it (SRS-121.1, SRS-121.14); or
- * - for the player themself, recognised by their login, so their own "View
- *   your public profile" link still works.
- * The session is looked at only to recognise the owner. Another player's
- * login opens nothing a guest couldn't (SRS-NFR-106), and a bad or expired
- * token counts as no login, never a 401.
+ * Whether the viewer may see this player's profile (SRS-121.2, bug #1129).
+ * Player numbers count up from 1, so a profile that opened for any number
+ * let anyone list every player. It opens only:
+ * - for a logged-in player sitting at the same poker table as this player
+ *   (both have a poker_seats row for that table), which is how the table's
+ *   profile window opens it during play (SRS-121.1, SRS-121.14); or
+ * - for the player themself, so their own "View your public profile" link
+ *   still works.
+ * The viewer is whoever the request's login belongs to, never an id from
+ * the browser. A guest, a bad or expired token, a player who is only
+ * watching the table and a player at another table all get the same answer
+ * as for a player who doesn't exist, never a 401. Whoever may see it gets
+ * only the public fields (SRS-NFR-106).
  */
 async function mayShowProfile(request: Request, supabase: SupabaseClient, playerId: number) {
   const token = getBearerToken(request);
-  if (token && (await getPlayerIdForToken(supabase, token)) === playerId) return { show: true, error: null };
-  const { data, error } = await supabase.from('poker_seats').select('table_id').eq('player_id', playerId).limit(1).maybeSingle();
-  return { show: Boolean(data), error };
+  const viewerId = token ? await getPlayerIdForToken(supabase, token) : null;
+  if (viewerId === null) return { show: false, error: null };
+  if (viewerId === playerId) return { show: true, error: null };
+  const { data, error } = await supabase.from('poker_seats').select('player_id, table_id').in('player_id', [viewerId, playerId]);
+  if (error) return { show: false, error };
+  const tableOf = (id: number) => (data ?? []).find((seat) => seat.player_id === id)?.table_id;
+  const viewerTable = tableOf(viewerId);
+  return { show: viewerTable !== undefined && viewerTable === tableOf(playerId), error: null };
 }
 
 export async function GET(request: Request, { params }: { params: { playerId: string } }) {

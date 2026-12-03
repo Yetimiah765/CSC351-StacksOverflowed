@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { clampToViewport, defaultPosition, moveByKey, type Point } from '../../lib/floatingWindow';
+import { PROFILE_NOT_OPEN } from '../../lib/publicProfile';
 import PublicProfileView from './PublicProfileView';
 import { usePublicProfile } from './usePublicProfile';
 
@@ -136,7 +137,7 @@ export default function ProfileWindow({ playerId, username, onClose }: { playerI
           <PublicProfileView profile={profile} size="window" />
         ) : (
           <p className="p-2 text-sm text-slate-400">
-            {status === 'not-found' ? "There's no player with this profile. They may have deleted their account." : "This profile couldn't be loaded. Please try again."}
+            {status === 'not-found' ? PROFILE_NOT_OPEN : "This profile couldn't be loaded. Please try again."}
           </p>
         )}
       </div>

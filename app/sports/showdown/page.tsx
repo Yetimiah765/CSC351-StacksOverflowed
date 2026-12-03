@@ -11,6 +11,7 @@ import { getSupabaseBrowserClient } from '../../../lib/supabase';
 import { SHOWDOWN_CHANNEL_NAME, SHOWDOWN_EVENT_CHANGED } from '../../../lib/sports/showdownRealtime';
 import { LogoNotice, SPORT_ICONS, StatusBadge, formatDateTime, startsIn, teamColor } from '../../../components/sports/shared';
 import { ShowdownArena } from '../../../components/sports/ShowdownArena';
+import { forgetRefusedLogin, getPlayerToken } from '../../../lib/playerToken';
 
 // Pools update live over Realtime (useShowdownLive). These regular checks are
 // the backup: often when the live connection is down, rarely when it's up.
@@ -152,7 +153,7 @@ function BetForm({
   // side's total and the pool after it.
   const myStakeAfter = (showdown.mine?.amount ?? 0) + (amount ?? 0);
   const preview =
-    team && amount !== null && !amountError ? projectedPayout(myStakeAfter, team.total + amount, showdown.pool + amount) : null;
+    team && amount !== null && !amountError ? projectedPayout(myStakeAfter, team.backing + amount, showdown.pool + amount) : null;
 
   async function place() {
     if (!team || amount === null) return;
@@ -454,7 +455,7 @@ export default function ShowdownPage() {
   // SRS-108.3: only logged-in players can play, so a guest is sent to log
   // in, like the other games (and brought back here afterwards, SRS-108.8).
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     if (!stored) {
       router.replace('/login');
@@ -463,7 +464,7 @@ export default function ShowdownPage() {
 
   const load = useCallback(async () => {
     try {
-      const stored = localStorage.getItem('player_token');
+      const stored = getPlayerToken();
       const res = await fetch('/api/sports/showdown', {
         cache: 'no-store',
         headers: stored ? { Authorization: `Bearer ${stored}` } : {},
@@ -491,7 +492,7 @@ export default function ShowdownPage() {
       .then((res) => {
         // A session that has run out: log in again (SRS-108.3).
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           router.replace('/login');
           return null;
         }

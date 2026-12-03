@@ -38,7 +38,10 @@ describe('Deleting an account deletes all of its information (SRS-106.3)', () =>
   });
 
   it('deletes their rows along with the player, in schema.sql and every migration', () => {
-    const notCascading = references.filter((r) => !/ON DELETE CASCADE/i.test(r.line));
+    // The one exception: an unsettled Showdown entry stays in its pool with its
+    // player cleared (SRS-106.11); fn_delete_account deletes the settled ones.
+    const keptOnPurpose = (r: Reference) => r.table === 'public_bet_entries' && /ON DELETE SET NULL/i.test(r.line);
+    const notCascading = references.filter((r) => !/ON DELETE CASCADE/i.test(r.line) && !keptOnPurpose(r));
     expect(notCascading.map((r) => `${r.file}: ${r.table}: ${r.line}`)).toEqual([]);
   });
 });

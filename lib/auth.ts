@@ -5,7 +5,7 @@
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sessionExpired } from './session';
+import { CLOSE_GRACE_MS, SILENCE_MS, sessionExpired } from './session';
 
 // SRS-NFR (password storage): bcrypt with a minimum cost factor of 10.
 const BCRYPT_COST_FACTOR = 10;
@@ -139,22 +139,65 @@ export function isAtLeast21(birthday: string, now: Date = new Date()): boolean {
  * token is missing, unknown, or its session is over 3 hours old (SRS-105.7). Used by every route that requires a
  * logged-in player (profile, avatar, and future player-scoped routes).
  */
+/**
+ * Where a login stands (SRS-103.5, SRS-105.7): live (with its player), ended
+ * (no longer the account's login: logged out, replaced by a newer login, or
+ * the account deleted; or run out), or not known because the database
+ * couldn't be asked. Only "live" lets a request through; the difference
+ * between the others is what the browser tells the player.
+ */
+export type SessionStatus =
+  | { status: 'live'; playerId: number }
+  | { status: 'ended'; reason: 'expired' | 'replaced' | 'closed' }
+  | { status: 'error' };
+
+export async function sessionStatus(supabase: SupabaseClient, token: string, now: number = Date.now()): Promise<SessionStatus> {
+  // Every column, so this works before and after the migration that added
+  // last_seen_at and closing_at (2026-12-01_session_tab_closure.sql).
+  const { data, error } = await supabase
+    .from('player_sessions')
+    .select('*')
+    .eq('token_hash', hashSessionToken(token))
+    .maybeSingle();
+
+  if (error) return { status: 'error' };
+  // One session per account: a newer login overwrote this one's row (SRS-103.5).
+  if (!data) return { status: 'ended', reason: 'replaced' };
+  // SRS-105.7: a login lasts 3 hours from when it started.
+  if (data.created_at && sessionExpired(data.created_at, now)) return { status: 'ended', reason: 'expired' };
+  if (tabClosed(data, now)) return { status: 'ended', reason: 'closed' };
+  return { status: 'live', playerId: data.player_id as number };
+}
+
+/**
+ * SRS-105.2: whether the tab a login belongs to has closed: it said so more
+ * than CLOSE_GRACE_MS ago and hasn't checked in since, or it hasn't checked
+ * in for SILENCE_MS. Times from before the login started (left in the row by
+ * the account's previous login, which the upsert at login replaces) don't
+ * count. A row without the columns (before the migration) never has.
+ */
+export function tabClosed(
+  session: { created_at?: string | null; last_seen_at?: string | null; closing_at?: string | null },
+  now: number = Date.now()
+): boolean {
+  if (!('last_seen_at' in session)) return false;
+  const started = session.created_at ? Date.parse(session.created_at) : NaN;
+  const since = (value: string | null | undefined): number | null => {
+    const at = value ? Date.parse(value) : NaN;
+    return Number.isFinite(at) && (!Number.isFinite(started) || at >= started) ? at : null;
+  };
+  const closing = since(session.closing_at);
+  if (closing !== null && now - closing > CLOSE_GRACE_MS) return true;
+  const lastSeen = since(session.last_seen_at) ?? (Number.isFinite(started) ? started : null);
+  return lastSeen !== null && now - lastSeen > SILENCE_MS;
+}
+
 export async function getPlayerIdForToken(
   supabase: SupabaseClient,
   token: string
 ): Promise<number | null> {
-  const tokenHash = hashSessionToken(token);
-
-  const { data, error } = await supabase
-    .from('player_sessions')
-    .select('player_id, created_at')
-    .eq('token_hash', tokenHash)
-    .maybeSingle();
-
-  if (error || !data) return null;
-  // SRS-105.7: a login lasts 3 hours from when it started.
-  if (data.created_at && sessionExpired(data.created_at)) return null;
-  return data.player_id as number;
+  const session = await sessionStatus(supabase, token);
+  return session.status === 'live' ? session.playerId : null;
 }
 
 export function getBearerToken(request: Request): string | null {

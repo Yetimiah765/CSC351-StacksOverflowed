@@ -7,6 +7,7 @@ import Paytable from '../../components/slots/Paytable';
 import SlotReels from '../../components/slots/SlotReels';
 import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { initialSlotBet, winningRow, type SlotSymbolName } from '../../lib/slots';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // What POST /api/slots/spin returns once the spin is committed.
 interface SpinResponse {
@@ -48,7 +49,7 @@ export default function SlotsPage() {
 
   // SRS-306.5 / SRS-108.3: only signed-in players can play; guests log in first.
   useEffect(() => {
-    const playerToken = localStorage.getItem('player_token');
+    const playerToken = getPlayerToken();
     if (!playerToken) {
       router.replace('/login');
       return;
@@ -58,7 +59,7 @@ export default function SlotsPage() {
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${playerToken}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           router.replace('/login');
           return;
         }
@@ -99,7 +100,7 @@ export default function SlotsPage() {
       });
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
-        localStorage.removeItem('player_token');
+        forgetRefusedLogin();
         router.replace('/login');
         return;
       }

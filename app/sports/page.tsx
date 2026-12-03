@@ -24,6 +24,7 @@ import { LogoNotice, SPORT_ICONS, StatusBadge, TeamCrest, formatDateTime, starts
 import { BetPlacedStamp, type PlacedBet } from '../../components/sports/BetPlacedStamp';
 import { HighlightReel } from '../../components/sports/HighlightReel';
 import { SportsLeaderboard } from '../../components/sports/SportsLeaderboard';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 type Selection = { event: SportsEvent; market: SportsMarket; option: SportsOption };
 // SRS-219.1 / SRS-219.5: one outcome in a parlay, keyed by its option and its
@@ -1489,7 +1490,7 @@ export default function SportsBettingPage() {
   // page hands them to a check-in tablet and brings them back here once
   // they've logged in (SRS-108.8).
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     if (!stored) {
       router.replace('/login');
@@ -1500,7 +1501,7 @@ export default function SportsBettingPage() {
     fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${stored}` } })
       .then((res) => {
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           router.replace('/login');
           return null;
         }

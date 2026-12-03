@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { removalNotice } from '../lib/pokerRemovals';
 import type { RemovalNoticeView } from '../lib/pokerPersistence';
+import { getPlayerToken } from '../lib/playerToken';
 
 // SRS-9.12: a player the poker table removed while they were disconnected
 // (or had stopped acting, or were busted and gone) wasn't there to be told
@@ -21,7 +22,7 @@ export default function PokerRemovalNotices() {
   useEffect(() => {
     let token: string | null = null;
     try {
-      token = localStorage.getItem('player_token');
+      token = getPlayerToken();
     } catch {
       return;
     }

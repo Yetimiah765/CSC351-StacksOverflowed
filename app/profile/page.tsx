@@ -17,6 +17,7 @@ import { deleteAccount } from '../../lib/deleteAccount';
 import { askToWalkOut, logOut } from '../../lib/logOut';
 import { publicProfilePath } from '../../lib/publicProfile';
 import type { Cosmetic, CosmeticCategory } from '../../lib/cosmetics';
+import { forgetPlayerToken, forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 interface Profile {
   playerId: number;
@@ -68,7 +69,7 @@ export default function ProfilePage() {
   const [deleteTableKey, setDeleteTableKey] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     // SRS-111.3: guests are redirected to log in.
     if (!stored) {
@@ -86,7 +87,7 @@ export default function ProfilePage() {
     // The session ended elsewhere (a newer login, SRS-103.5), so this
     // browser is no longer logged in.
     if (res.status === 401) {
-      localStorage.removeItem('player_token');
+      forgetRefusedLogin();
       router.replace('/login');
       return;
     }
@@ -215,7 +216,7 @@ export default function ProfilePage() {
     if (!result.ok) {
       setDeleting(false);
       if (result.expired) {
-        localStorage.removeItem('player_token');
+        forgetRefusedLogin();
         router.replace('/login');
         return;
       }
@@ -223,7 +224,7 @@ export default function ProfilePage() {
       setDeleteTableKey(result.tableKey ?? null);
       return;
     }
-    localStorage.removeItem('player_token');
+    forgetPlayerToken();
     notifyBalanceChanged();
     askToWalkOut();
     router.push('/');
@@ -256,14 +257,13 @@ export default function ProfilePage() {
           ) : null}
         </div>
 
-        {error ? (
-          <p className="rounded-xl border border-red-800 bg-red-900/30 p-3 text-sm text-red-300">{error}</p>
-        ) : null}
-        {notice ? (
-          <p role="status" className="rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-sm text-emerald-200">
-            {notice}
-          </p>
-        ) : null}
+        {/* SRS-NFR-109: always on the page, with only the message coming
+            and going, so a screen reader reads each one (VoiceOver with Safari
+            often misses a live region that arrives with its text). */}
+        <div role="alert">{error ? <p className="rounded-xl border border-red-800 bg-red-900/30 p-3 text-sm text-red-300">{error}</p> : null}</div>
+        <div role="status">
+          {notice ? <p className="rounded-xl border border-emerald-800 bg-emerald-900/30 p-3 text-sm text-emerald-200">{notice}</p> : null}
+        </div>
 
         {profile ? (
           <>

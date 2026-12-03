@@ -1088,6 +1088,10 @@ flowchart LR
 
 *Traces to: UR-104*
 
+**SRS-104.9, JO, Lockout countdown.** While an account is locked (SRS-104.8), the login form shall show the time the lock ends and how long is left, counting down every second, and shall not let the player try to log in to that account until the countdown reaches zero, when it shall tell them they can try again. A screen reader shall announce the lock once, not every second.
+
+*Traces to: UR-104*
+
 ### UR-105, JO – Log Out
 
 *User story: As a logged-in player, I want to manually log out of my account and have my login session end when I close the website tab, so that my account is not automatically accessible when I reopen the website.*
@@ -1118,7 +1122,11 @@ flowchart LR
 
 *Traces to: UR-105*
 
-**SRS-105.7, JO, Session expiry.** A login shall last 3 hours. When it ends, the system shall refuse the session and log the player out in every open tab of the website, telling them that their login has expired and asking them to log in again.
+**SRS-105.7, JO, Session expiry.** A login shall last 3 hours, unless the player extends it (SRS-105.8). When it ends, the system shall refuse the session and log the player out of the browser tab they're logged in on (SRS-103.4), telling them that their login has expired and asking them to log in again.
+
+*Traces to: UR-105, UR-103*
+
+**SRS-105.8, JO, Login expiry warning.** Two minutes before a login ends (SRS-105.7), the system shall warn the player in the browser tab they're logged in on (SRS-103.4), showing how much time is left, and offer to keep them logged in. If the player chooses to stay logged in, the system shall start a new 3-hour login from that moment.
 
 *Traces to: UR-105, UR-103*
 
@@ -1966,9 +1974,9 @@ flowchart LR
 
 *Traces to: UR-109, UR-110, UR-120, UR-124, UR-126, UR-128, UR-129*
 
-**SRS-NFR-105, JO, Desktop-browser compatibility.** 100% of web-interface functional requirements defined by this SRS shall operate as specified in the two most recent major desktop versions available at the time of testing of Google Chrome, Mozilla Firefox, Apple Safari, and Microsoft Edge.
+**SRS-NFR-105, JO, Desktop-browser compatibility.** The website's main flows shall operate as specified in the two most recent major desktop versions of Google Chrome and in the current major desktop versions of Apple Safari and Microsoft Edge available at the time of testing. The main flows are: signing up, logging in and logging out; walking the casino floor and its lobby; playing poker, blackjack, roulette, slots and sports betting; opening the Daily Login Box and buying a blind box in the shop; and viewing and editing one's own profile and viewing another player's public profile.
 
-*Applies to: all browser-based system features*
+*Applies to: the main flows listed above, in the browsers named*
 
 **SRS-NFR-106, JO, Private-profile data protection.** When an unauthenticated user or another authenticated player requests a player's public profile, the system shall return and display only information authorized for public viewing. The system shall expose zero private account fields, including first name, last name, birthday, password hashes, authentication data, current virtual-currency balance, and per-game money-won or money-lost statistics. The authenticated account owner shall retain access to their own overall and per-game statistics.
 

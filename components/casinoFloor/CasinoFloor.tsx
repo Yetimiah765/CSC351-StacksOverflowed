@@ -25,11 +25,13 @@ import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { CHECK_IN_EVENT, canDraw3d, takeHandedOverCheckIn, type CheckInForm, type HandOver } from '../../lib/checkIn';
 import { formatCountdown } from '../../lib/dailyLoginBox';
 import { DRINK_KEY, EMPTY_METER, addSip, canOrder, meterAt, parseMeter, serializeMeter, sloshAmount, type DrinkMeter } from '../../lib/drinks';
+import { NEXT_WISH_SPEECH, barSpeech, helpBoxSpeech } from '../../lib/floorSpeech';
 import { logOut, takeWalkOut } from '../../lib/logOut';
 import { WISH_COIN_KEY, parseCoinSpot, serializeCoinSpot, wishDay } from '../../lib/wishingFountain';
 import { playHref, useSignedIn } from '../useSignedIn';
 import CheckInTablet from './CheckInTablet';
 import type { DoorsSide, WalkInput } from './Scene';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // The home page: a 3D casino floor to walk around, the camera following the
 // player from behind (./Scene.tsx draws it; lib/casinoFloor.ts has the
@@ -201,11 +203,11 @@ export default function CasinoFloor() {
       return;
     }
     let cancelled = false;
-    fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/profile/balance', { headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then((res) => {
         if (cancelled) return;
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           notifyBalanceChanged();
           setSessionOk(false);
         } else {
@@ -446,7 +448,7 @@ export default function CasinoFloor() {
     if (!nearFountain && wishStatusAsked.current) return;
     wishStatusAsked.current = true;
     let cancelled = false;
-    fetch('/api/wishing-fountain', { headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/wishing-fountain', { headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then((res) => (res.ok ? (res.json() as Promise<{ wishedToday: boolean; msRemaining: number }>) : null))
       .then((status) => {
         if (!cancelled && status) setNextWish(status.wishedToday ? Date.now() + status.msRemaining : null);
@@ -509,13 +511,13 @@ export default function CasinoFloor() {
     if (!member || makingWish || tossing || wishNote?.final || nextWish !== null || checkingIn || leaving || playing) return;
     setMakingWish(true);
     setWishNote(null);
-    fetch('/api/wishing-fountain', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('player_token') ?? ''}` } })
+    fetch('/api/wishing-fountain', { method: 'POST', headers: { Authorization: `Bearer ${getPlayerToken() ?? ''}` } })
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as { error?: string; msRemaining?: number; reward?: number; balance?: number };
         if (typeof body.msRemaining === 'number' && body.msRemaining > 0) setNextWish(Date.now() + body.msRemaining);
         if (res.status === 401) {
           // The session ended elsewhere: a guest now, where they stand.
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           setSignedInHere(false);
           notifyBalanceChanged();
           setWishNote({ text: 'Your session has ended. Log in again to make a wish.', final: true });
@@ -607,6 +609,110 @@ export default function CasinoFloor() {
   const label = near?.interactive;
   const ready = Boolean(label?.href || label?.lounge);
 
+  // The help box at the top left, like an open-world game's prompts: one at a
+  // time, for what the player is next to. `say` is what to press in words, for
+  // the screen reader's announcement (below).
+  let help: { title: string; text: string; action: React.ReactNode; say: string; onClick: () => void; disabled?: boolean } | null = null;
+  if (nearKiosk !== null && guest && !checkingIn && !playing) {
+    // At a check-in tablet: check in.
+    help = {
+      title: 'Check-in kiosk',
+      text: 'Sign up, or log in if you already have an account, to play the games.',
+      action: <>Press <Key>Space</Key> to check in</>,
+      say: 'Press Space to check in.',
+      onClick: () => checkIn.current(),
+    };
+  } else if (nearDoors === 'lobby' && guest && !checkingIn && !playing) {
+    // At the casino's doors from the lobby: only for players who've checked in.
+    help = {
+      title: 'Casino floor',
+      text: 'Check in at the front desk first: sign up, or log in if you already have an account.',
+      action: <>Press <Key>Space</Key> to check in</>,
+      say: 'Press Space to check in.',
+      onClick: () => checkIn.current(),
+    };
+  } else if (nearDoors === 'floor' && canLeave && !leaving && !playing) {
+    // At the casino's doors: leave.
+    help = {
+      title: 'Casino doors',
+      text: 'Head back out into the lobby.',
+      action: <>Press <Key>Space</Key> to log out</>,
+      say: 'Press Space to log out.',
+      onClick: () => leave.current(),
+    };
+  } else if (nearFountain && guest && !checkingIn && !playing) {
+    // At the lobby's fountain as a guest: log in to make a wish (SRS-129.5).
+    help = {
+      title: 'Wishing fountain',
+      text: 'Log in to toss in a coin and make a wish.',
+      action: <>Press <Key>Space</Key> to log in</>,
+      say: 'Press Space to log in.',
+      onClick: () => wish.current(),
+    };
+  } else if (nearFountain && member && !tossing && !checkingIn && !playing && !leaving) {
+    // At the lobby's fountain: a wish for 1 coin (SRS-129.1), then what came of
+    // it, or the countdown to the next (SRS-129.2).
+    help = {
+      title: 'Wishing fountain',
+      text: wishNote?.text ?? (nextWish !== null ? "You've made today's wish." : 'Toss in a coin and make a wish.'),
+      action:
+        nextWish !== null ? (
+          <span className="text-slate-300">
+            Your next wish is in <span className="font-mono tabular-nums text-amber-200">{formatCountdown(nextWish - clock)}</span>
+          </span>
+        ) : wishNote?.final ? null : makingWish ? (
+          <span className="text-slate-400">Making your wish…</span>
+        ) : (
+          <>
+            Press <Key>Space</Key> to make a wish (1 coin)
+          </>
+        ),
+      say: nextWish !== null ? NEXT_WISH_SPEECH : wishNote?.final ? '' : makingWish ? 'Making your wish…' : 'Press Space to make a wish, for 1 coin.',
+      onClick: () => wish.current(),
+      disabled: makingWish || Boolean(wishNote?.final) || nextWish !== null,
+    };
+  } else if (near && label && !playing && !leaving) {
+    // Next to a game, the bar or the shop.
+    help = {
+      title: label.name,
+      text: label.description,
+      action: !ready ? (
+        <span className="text-slate-400">Coming soon</span>
+      ) : label.lounge ? (
+        <>
+          Press <Key>Space</Key> to take a stool
+        </>
+      ) : guest ? (
+        <>
+          Press <Key>Space</Key> to log in and play
+        </>
+      ) : (
+        <>
+          Press <Key>Space</Key> to play {label.name}
+        </>
+      ),
+      say: !ready ? 'Coming soon.' : label.lounge ? 'Press Space to take a stool.' : guest ? 'Press Space to log in and play.' : `Press Space to play ${label.name}.`,
+      onClick: () => play.current(near),
+      disabled: !ready,
+    };
+  }
+
+  // SRS-NFR-109: the prompts come and go as the player walks, with nothing
+  // focused, so a screen reader hears them through one live region that's
+  // always on the page (VoiceOver often misses one that arrives with its
+  // text). The countdowns stay out of it, or they'd be read every second.
+  const spoken = help
+    ? helpBoxSpeech(help.title, help.text, help.say)
+    : lounging && barSeated
+      ? barSpeech({ cutOff, drinking })
+      : leaving
+        ? 'Logging out…'
+        : opening && playing
+          ? guest
+            ? 'To the login…'
+            : `Opening ${playing.interactive?.name ?? ''}…`
+          : '';
+
   return (
     <>
       {/* The floor fills the page edge to edge, like a video game, with the
@@ -648,7 +754,10 @@ export default function CasinoFloor() {
               (SRS-107.1); open from the start without the 3D floor. */}
           <details open={webgl === false} className="group pointer-events-auto flex flex-col items-end">
             <summary className="ml-auto w-fit cursor-pointer list-none rounded bg-black/70 px-4 py-2 uppercase tracking-wider text-slate-100 shadow-lg backdrop-blur-sm transition hover:text-amber-200 [&::-webkit-details-marker]:hidden">
-              Games <span className="inline-block transition group-open:rotate-180">▾</span>
+              Games{' '}
+              <span aria-hidden="true" className="inline-block transition group-open:rotate-180">
+                ▾
+              </span>
             </summary>
             <nav aria-label="Games" className="mt-2 flex w-56 flex-col gap-1 rounded-md bg-black/75 p-2 text-xs uppercase tracking-wider text-slate-400 shadow-lg backdrop-blur-sm">
               {INTERACTIVE_OBJECTS.filter((object) => !object.interactive?.lounge).map((object) =>
@@ -667,7 +776,7 @@ export default function CasinoFloor() {
                     {object.interactive.name}
                   </Link>
                 ) : (
-                  <span key={object.id} className="px-3 py-1.5 text-slate-600">
+                  <span key={object.id} className="px-3 py-1.5 text-slate-400">
                     {object.interactive?.name} (soon)
                   </span>
                 )
@@ -753,115 +862,22 @@ export default function CasinoFloor() {
             <FloorMessage text="This browser can't show the 3D floor — pick a game from the Games menu." />
           )}
 
-          {nearKiosk !== null && guest && !checkingIn && !playing ? (
-            // At a check-in tablet: the same kind of help box, to check in.
+          {help ? (
+            // The help box, top left: a click does what Space would.
             <button
               type="button"
-              onClick={() => checkIn.current()}
-              className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm sm:left-5 sm:top-5"
-            >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">Check-in kiosk</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200">Sign up, or log in if you already have an account, to play the games.</span>
-              <span className="mt-2 block text-sm">
-                Press <Key>Space</Key> to check in
-              </span>
-            </button>
-          ) : nearDoors === 'lobby' && guest && !checkingIn && !playing ? (
-            // At the casino's doors from the lobby: only for players who've checked in.
-            <button
-              type="button"
-              onClick={() => checkIn.current()}
-              className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm sm:left-5 sm:top-5"
-            >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">Casino floor</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200">Check in at the front desk first: sign up, or log in if you already have an account.</span>
-              <span className="mt-2 block text-sm">
-                Press <Key>Space</Key> to check in
-              </span>
-            </button>
-          ) : nearDoors === 'floor' && canLeave && !leaving && !playing ? (
-            // At the casino's doors: the same kind of help box, to leave.
-            <button
-              type="button"
-              onClick={() => leave.current()}
-              className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm sm:left-5 sm:top-5"
-            >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">Casino doors</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200">Head back out into the lobby.</span>
-              <span className="mt-2 block text-sm">
-                Press <Key>Space</Key> to log out
-              </span>
-            </button>
-          ) : nearFountain && guest && !checkingIn && !playing ? (
-            // At the lobby's fountain as a guest: log in to make a wish (SRS-129.5).
-            <button
-              type="button"
-              onClick={() => wish.current()}
-              className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm sm:left-5 sm:top-5"
-            >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">Wishing fountain</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200">Log in to toss in a coin and make a wish.</span>
-              <span className="mt-2 block text-sm">
-                Press <Key>Space</Key> to log in
-              </span>
-            </button>
-          ) : nearFountain && member && !tossing && !checkingIn && !playing && !leaving ? (
-            // At the lobby's fountain: a wish for 1 coin (SRS-129.1).
-            <button
-              type="button"
-              onClick={() => wish.current()}
-              disabled={makingWish || Boolean(wishNote?.final) || nextWish !== null}
+              onClick={help.onClick}
+              disabled={help.disabled}
               className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm disabled:cursor-default sm:left-5 sm:top-5"
             >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">Wishing fountain</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200" aria-live="polite">
-                {wishNote?.text ?? (nextWish !== null ? "You've made today's wish." : 'Toss in a coin and make a wish.')}
-              </span>
-              {nextWish !== null ? (
-                <span className="mt-2 block text-sm text-slate-300">
-                  Your next wish is in <span className="font-mono tabular-nums text-amber-200">{formatCountdown(nextWish - clock)}</span>
-                </span>
-              ) : wishNote?.final ? null : (
-                <span className="mt-2 block text-sm">
-                  {makingWish ? (
-                    <span className="text-slate-400">Making your wish…</span>
-                  ) : (
-                    <>
-                      Press <Key>Space</Key> to make a wish (1 coin)
-                    </>
-                  )}
-                </span>
-              )}
-            </button>
-          ) : near && label && !playing && !leaving ? (
-            // The help box, top left, like an open-world game's prompts.
-            <button
-              type="button"
-              onClick={() => play.current(near)}
-              disabled={!ready}
-              className="absolute left-3 top-3 max-w-[min(22rem,calc(100%-1.5rem))] rounded-md bg-black/75 px-4 py-3 text-left text-white shadow-lg backdrop-blur-sm disabled:cursor-default sm:left-5 sm:top-5"
-            >
-              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">{label.name}</span>
-              <span className="mt-1 block text-sm leading-snug text-slate-200">{label.description}</span>
-              <span className="mt-2 block text-sm">
-                {!ready ? (
-                  <span className="text-slate-400">Coming soon</span>
-                ) : label.lounge ? (
-                  <>
-                    Press <Key>Space</Key> to take a stool
-                  </>
-                ) : guest ? (
-                  <>
-                    Press <Key>Space</Key> to log in and play
-                  </>
-                ) : (
-                  <>
-                    Press <Key>Space</Key> to play {label.name}
-                  </>
-                )}
-              </span>
+              <span className="block text-lg font-bold uppercase tracking-wider text-amber-300">{help.title}</span>
+              <span className="mt-1 block text-sm leading-snug text-slate-200">{help.text}</span>
+              {help.action ? <span className="mt-2 block text-sm">{help.action}</span> : null}
             </button>
           ) : null}
+          <div role="status" className="sr-only">
+            {spoken}
+          </div>
 
           {lounging ? (
             // On a bar stool: order a drink, and how to get up (buttons for touch screens too).

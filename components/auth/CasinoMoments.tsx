@@ -126,12 +126,26 @@ function cameraAt(scene: Scene, t: number, first: boolean): Camera {
   return { viewBox: progress > 0 ? viewAt(scene.enter, progress) : FULL_VIEW, opacity: fade, visible: true };
 }
 
-export default function CasinoMoments() {
+// `paused` (the screen's Pause animation button, SRS-NFR-109) stops the scenes
+// where they are: the clocks below count only the time spent playing.
+export default function CasinoMoments({ paused = false }: { paused?: boolean }) {
   const [step, setStep] = useState(0);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(() => setStep((s) => s + 1), STEP_MS);
+    let played = 0;
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      if (!pausedRef.current) played += now - last;
+      last = now;
+      if (played >= STEP_MS) {
+        played -= STEP_MS;
+        setStep((s) => s + 1);
+      }
+    }, 100);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -145,7 +159,7 @@ export default function CasinoMoments() {
       style={{ '--pace': String(PACE) } as CSSProperties}
     >
       {steps.map((n) => (
-        <SceneLayer key={n} step={n} />
+        <SceneLayer key={n} step={n} pausedRef={pausedRef} />
       ))}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_100%_at_50%_45%,transparent_62%,rgba(0,0,0,0.5))]" />
       <span
@@ -161,7 +175,7 @@ export default function CasinoMoments() {
 
 // One scene, with its own camera: every frame it sets the SVG's viewBox and
 // the layer's opacity from cameraAt.
-function SceneLayer({ step }: { step: number }) {
+function SceneLayer({ step, pausedRef }: { step: number; pausedRef: { current: boolean } }) {
   const scene = SCENES[step % SCENES.length];
   const first = step === 0;
   const layer = useRef<HTMLDivElement>(null);
@@ -169,11 +183,15 @@ function SceneLayer({ step }: { step: number }) {
 
   useLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const born = performance.now();
+    let last = performance.now();
+    let played = 0;
     let frame = 0;
     let shown = { viewBox: FULL_VIEW, opacity: 1, visible: true };
     const tick = (now: number) => {
-      const camera = cameraAt(scene, now - born, first);
+      // Paused, the camera holds still: only time spent playing moves it.
+      if (!pausedRef.current) played += Math.max(0, now - last);
+      last = now;
+      const camera = cameraAt(scene, played, first);
       // Only touch the page when the camera actually moved.
       if (camera.viewBox !== shown.viewBox) svg.current?.setAttribute('viewBox', camera.viewBox);
       if (layer.current && camera.opacity !== shown.opacity) layer.current.style.opacity = String(camera.opacity);
@@ -181,9 +199,9 @@ function SceneLayer({ step }: { step: number }) {
       shown = camera;
       if (camera.visible) frame = requestAnimationFrame(tick);
     };
-    tick(born);
+    tick(last);
     return () => cancelAnimationFrame(frame);
-  }, [scene, first]);
+  }, [scene, first, pausedRef]);
 
   const { Draw } = scene;
   return (

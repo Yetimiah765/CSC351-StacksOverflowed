@@ -156,7 +156,7 @@ export default function ProfilePhoto({
             className="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-100 transition hover:bg-slate-800 disabled:opacity-50"
           >
             {busy === 'uploading' ? 'Uploading…' : 'Upload new photo'}
-            <span className="block text-xs text-slate-500">PNG only, up to 5 MB</span>
+            <span className="block text-xs text-slate-400">PNG only, up to 5 MB</span>
           </button>
           {photoUrl ? (
             <button
@@ -168,11 +168,10 @@ export default function ProfilePhoto({
               {busy === 'removing' ? 'Removing…' : 'Remove photo'}
             </button>
           ) : null}
-          {error ? (
-            <p role="alert" className="mt-2 rounded-xl border border-red-800 bg-red-950/60 p-2 text-xs text-red-200">
-              {error}
-            </p>
-          ) : null}
+          {/* Always there while the menu is, so an upload's error is read out (SRS-NFR-109). */}
+          <div role="alert">
+            {error ? <p className="mt-2 rounded-xl border border-red-800 bg-red-950/60 p-2 text-xs text-red-200">{error}</p> : null}
+          </div>
         </div>
       ) : null}
 

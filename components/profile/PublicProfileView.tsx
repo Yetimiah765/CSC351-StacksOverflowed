@@ -127,7 +127,7 @@ export default function PublicProfileView({ profile, size = 'page', titleId }: {
                   {cosmetic ? (
                     <CosmeticArt artKey={cosmetic.artKey} category={cosmetic.category} />
                   ) : (
-                    <span className="text-xs text-slate-500">None</span>
+                    <span className="text-xs text-slate-400">None</span>
                   )}
                 </div>
                 {cosmetic ? (
@@ -162,7 +162,7 @@ export default function PublicProfileView({ profile, size = 'page', titleId }: {
               <div key={category} className={size === 'page' ? 'py-4 first:pt-0 last:pb-0' : 'py-2.5 first:pt-0 last:pb-0'}>
                 <h3 className={size === 'page' ? 'text-sm uppercase tracking-widest text-slate-400' : 'text-[11px] uppercase tracking-widest text-slate-400'}>{label}</h3>
                 {items.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">None yet.</p>
+                  <p className="mt-2 text-sm text-slate-400">None yet.</p>
                 ) : (
                   <ul className={size === 'page' ? 'mt-3 flex gap-3 overflow-x-auto pb-1' : 'mt-2 flex gap-2 overflow-x-auto pb-1'}>
                     {items.map((cosmetic) => {

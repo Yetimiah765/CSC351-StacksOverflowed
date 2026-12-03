@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
+import { useModalDialog } from '../useModalDialog';
 
 // The pop-up every pencil on the profile page opens (the bio now; names,
 // username, and password in later steps): a dimmed backdrop, a title, the
@@ -24,6 +25,18 @@ export default function EditDialog({
   children: React.ReactNode;
 }) {
   const titleId = useId();
+  // SRS-NFR-109: the page behind is inert while it's open, and the focus
+  // goes back to its pencil when it closes.
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog);
+
+  // SRS-NFR-109: a failed save puts the focus on its error, so a screen
+  // reader reads it. (VoiceOver skipped it as a live region: the focus was
+  // moving as Save went to "Saving…".)
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && !saving) errorBox.current?.focus();
+  }, [error, saving]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -35,8 +48,8 @@ export default function EditDialog({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-6 backdrop-blur-sm"
     >
@@ -54,7 +67,9 @@ export default function EditDialog({
         <div className="mt-4">{children}</div>
 
         {error ? (
-          <p className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">{error}</p>
+          <p ref={errorBox} tabIndex={-1} className="mt-4 rounded-xl border border-red-800 bg-red-950/60 p-3 text-sm text-red-200">
+            {error}
+          </p>
         ) : null}
 
         <div className="mt-6 flex justify-end gap-3">
@@ -66,10 +81,15 @@ export default function EditDialog({
           >
             Cancel
           </button>
+          {/* While saving it's only marked busy (aria-disabled; the form
+              ignores it), not disabled: disabling the button that has the
+              focus drops the focus, and VoiceOver then talked over the error
+              that followed (SRS-NFR-109). */}
           <button
             type="submit"
-            disabled={saveDisabled || saving}
-            className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={saveDisabled}
+            aria-disabled={saving || undefined}
+            className="rounded-xl bg-emerald-400 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

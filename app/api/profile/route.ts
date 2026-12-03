@@ -1,14 +1,9 @@
 import { getSupabaseClient } from '../../../lib/supabase';
-import { checkName, getPlayerIdForToken, isValidUsername, verifyPassword } from '../../../lib/auth';
+import { checkName, isValidUsername, requirePlayerId, verifyPassword } from '../../../lib/auth';
 import { profilePhotoDataUrl } from '../../../lib/playerDisplay';
 import { BIO_MAX_WORDS, countBioWords } from '../../../lib/bio';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serverError } from '../../../lib/serverError';
-
-function getToken(request: Request): string | null {
-  const auth = request.headers.get('Authorization');
-  return auth?.startsWith('Bearer ') ? auth.slice(7) : null;
-}
 
 interface ProfileRow {
   player_id: number;
@@ -47,21 +42,6 @@ async function loadProfile(supabase: SupabaseClient, playerId: number, withPhoto
     },
     error: null,
   };
-}
-
-async function requirePlayerId(request: Request, supabase: SupabaseClient) {
-  const token = getToken(request);
-  if (!token) return { playerId: null, errorResponse: Response.json({ error: 'Unauthorized' }, { status: 401 }) };
-
-  const playerId = await getPlayerIdForToken(supabase, token);
-  if (playerId === null) {
-    return {
-      playerId: null,
-      errorResponse: Response.json({ error: 'Invalid or expired session.' }, { status: 401 }),
-    };
-  }
-
-  return { playerId, errorResponse: null };
 }
 
 // "in 5 hours" / "in 12 minutes", for the username cooldown message.
@@ -126,7 +106,7 @@ export async function GET(request: Request) {
   if (errorResponse) return errorResponse;
 
   const withPhoto = new URL(request.url).searchParams.get('photo') !== 'none';
-  const { profile, error } = await loadProfile(supabase, playerId!, withPhoto);
+  const { profile, error } = await loadProfile(supabase, playerId, withPhoto);
   if (error) return serverError('profile: load', error, 'Could not load your profile. Please try again.');
 
   return Response.json({ profile }, { status: 200 });
@@ -182,16 +162,16 @@ export async function PATCH(request: Request) {
   }
 
   if (username !== undefined) {
-    const usernameError = await changeUsername(supabase, playerId!, username);
+    const usernameError = await changeUsername(supabase, playerId, username);
     if (usernameError) return usernameError;
   }
 
   if (Object.keys(changes).length > 0) {
-    const { error: updateError } = await supabase.from('players').update(changes).eq('player_id', playerId!);
+    const { error: updateError } = await supabase.from('players').update(changes).eq('player_id', playerId);
     if (updateError) return serverError('profile: save', updateError, 'Could not save your changes. Please try again.', 400);
   }
 
-  const { profile, error } = await loadProfile(supabase, playerId!);
+  const { profile, error } = await loadProfile(supabase, playerId);
   if (error) return serverError('profile: load after save', error, 'Your changes were saved, but the profile could not be reloaded. Please refresh.');
 
   return Response.json({ profile }, { status: 200 });
@@ -222,7 +202,7 @@ export async function DELETE(request: Request) {
   const { data: player, error: lookupError } = await supabase
     .from('players')
     .select('password_hash')
-    .eq('player_id', playerId!)
+    .eq('player_id', playerId)
     .maybeSingle();
   if (lookupError) return Response.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 });
   if (!player) return Response.json({ error: 'No account was found.' }, { status: 404 });

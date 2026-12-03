@@ -30,8 +30,11 @@ export default function TextFieldEditor({
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
 
-  // Start with the current value selected, so typing replaces it.
+  // Start in the box with the current value selected, so typing replaces it.
+  // focus() first: select() alone isn't sure to move the focus, and without
+  // it a keyboard or screen reader user starts outside the pop-up (SRS-NFR-109).
   useEffect(() => {
+    inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
 

@@ -168,6 +168,8 @@ CREATE TABLE usernames (
         CHECK ((is_current AND reserved_until IS NULL)
                OR (NOT is_current AND reserved_until IS NOT NULL))
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE usernames ENABLE ROW LEVEL SECURITY;
 
 -- SRS-101.6 / SRS-101.7 / SRS-112.7: a username, ignoring case, can belong to
 -- only one row, whether it is in use or reserved. Deleting a reserved row
@@ -302,8 +304,16 @@ CREATE TABLE player_sessions (
     player_id       INTEGER      NOT NULL UNIQUE
                     REFERENCES players(player_id) ON DELETE CASCADE,
     token_hash      VARCHAR(255) NOT NULL UNIQUE,
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- SRS-105.2: the last check-in from the tab the login belongs to
+    -- (POST /api/auth/heartbeat), and when that tab said it was closing
+    -- (POST /api/auth/closing). A login ends CLOSE_GRACE_MS after the tab
+    -- closes, or SILENCE_MS after its last check-in (lib/auth.ts).
+    last_seen_at    TIMESTAMPTZ,
+    closing_at      TIMESTAMPTZ
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_sessions ENABLE ROW LEVEL SECURITY;
 
 -- Table: login_attempts
 -- Reviewed by: JO (James Ortiz)
@@ -386,6 +396,8 @@ CREATE TABLE player_game_stats (
 
     PRIMARY KEY (player_id, game_code)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_game_stats ENABLE ROW LEVEL SECURITY;
 
 
 -- =============================================================================
@@ -411,6 +423,8 @@ CREATE TABLE cosmetics (
     CONSTRAINT uq_cosmetics_id_category UNIQUE (cosmetic_id, category),
     CONSTRAINT uq_cosmetics_id_default  UNIQUE (cosmetic_id, is_default)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- SRS-119.4: exactly one default cosmetic per category (at most one here;
 -- the application seeds one per category).
@@ -432,6 +446,8 @@ CREATE TABLE player_cosmetics (
     -- SRS-126.2: the primary key makes a duplicate copy impossible.
     PRIMARY KEY (player_id, cosmetic_id)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- Table: player_equipped_cosmetics
 -- Reviewed by: JO (James Ortiz)
@@ -457,6 +473,8 @@ CREATE TABLE player_equipped_cosmetics (
         FOREIGN KEY (cosmetic_id, category)
         REFERENCES cosmetics(cosmetic_id, category)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE player_equipped_cosmetics ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_boxes
 -- Reviewed by: JO (James Ortiz)
@@ -482,6 +500,8 @@ CREATE TABLE blind_boxes (
     CONSTRAINT chk_blind_boxes_window
         CHECK (available_from IS NULL OR available_until IS NULL OR available_from < available_until)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_boxes ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_box_rewards
 -- Reviewed by: JO (James Ortiz)
@@ -504,6 +524,8 @@ CREATE TABLE blind_box_rewards (
         FOREIGN KEY (cosmetic_id, is_default)
         REFERENCES cosmetics(cosmetic_id, is_default)
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_box_rewards ENABLE ROW LEVEL SECURITY;
 
 -- Table: blind_box_purchases
 -- Reviewed by: JO (James Ortiz)
@@ -533,6 +555,8 @@ CREATE TABLE blind_box_purchases (
         CHECK ((was_duplicate AND refund_amount = CEIL(price_paid / 2.0))
                OR (NOT was_duplicate AND refund_amount = 0))
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE blind_box_purchases ENABLE ROW LEVEL SECURITY;
 
 -- SRS-119.4 / SRS-120.3: a new account owns and wears the default card,
 -- chip and profile outline. A trigger does it in the same transaction as the
@@ -977,6 +1001,8 @@ CREATE TABLE daily_login_box_claims (
     CONSTRAINT chk_daily_login_box_claims_cooldown
         CHECK (next_available_at = claimed_at + INTERVAL '24 hours')
 );
+-- Only the server reads or writes it (row level security on, no policies).
+ALTER TABLE daily_login_box_claims ENABLE ROW LEVEL SECURITY;
 
 CREATE INDEX ix_daily_login_box_claims_player
     ON daily_login_box_claims (player_id, next_available_at DESC);
@@ -1214,6 +1240,15 @@ BEGIN
         RETURN jsonb_build_object('status', 'seated', 'table_key', v_table_key);
     END IF;
 
+    -- SRS-106.3: the player's settled Showdown entries go with the account.
+    -- An unsettled one stays in its pool with its player cleared (ON DELETE
+    -- SET NULL), never to be paid (SRS-106.11).
+    DELETE FROM public_bet_entries e
+     USING public_bets b
+     WHERE e.public_bet_id = b.public_bet_id
+       AND e.player_id = p_player_id
+       AND b.outcome <> 'Pending';
+
     DELETE FROM players WHERE player_id = p_player_id;
     RETURN jsonb_build_object('status', 'deleted');
 END;
@@ -1449,6 +1484,56 @@ CREATE POLICY "Players can read their own seats"
     FOR SELECT
     TO authenticated
     USING ((SELECT auth.uid()) IS NOT NULL AND player_id = (SELECT current_player_id()));
+
+-- Row Level Security on players (Sprint 6, JO; same as
+-- supabase/rls-players.sql, which explains the rules). A logged-in player may
+-- read and change only their own row, reached through player_auth_links and
+-- current_player_id() above; visitors get nothing. Column permissions then let
+-- a player change only their name, bio and photo, never read a password hash,
+-- and leave creating and deleting accounts to the server (service role).
+ALTER TABLE public.players ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Players can read their own row"
+    ON public.players
+    FOR SELECT
+    TO authenticated
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
+
+-- No INSERT policy: accounts are created only by sign-up on the server.
+
+CREATE POLICY "Players can update their own row"
+    ON public.players
+    FOR UPDATE
+    TO authenticated
+    USING (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    )
+    WITH CHECK (
+        (SELECT auth.uid()) IS NOT NULL
+        AND player_id = (SELECT public.current_player_id())
+    );
+
+-- No DELETE policy: accounts are deleted only by the server's
+-- DELETE /api/profile, after it checks the player's password (SRS-106.2)
+-- and that they aren't seated at poker (SRS-106.10). A player deleting
+-- their own row here would skip both.
+
+REVOKE UPDATE ON public.players FROM anon, authenticated;
+GRANT UPDATE (first_name, last_name, bio, profile_photo) ON public.players TO authenticated;
+
+REVOKE SELECT ON public.players FROM anon, authenticated;
+GRANT SELECT (player_id, first_name, last_name, birthday, balance, bio,
+              profile_photo, account_status, created_at, username_changed_at)
+    ON public.players TO authenticated;
+
+REVOKE INSERT ON public.players FROM anon, authenticated;
+
+--    Deleting accounts is the server's too (no DELETE policy above).
+REVOKE DELETE ON public.players FROM anon, authenticated;
 
 -- SRS-1.1 / SRS-NFR-022: a table cannot shrink below a seat that is in use.
 CREATE OR REPLACE FUNCTION fn_poker_tables_seat_capacity()
@@ -2382,8 +2467,11 @@ CREATE TABLE public_bet_entries (
     entry_id        SERIAL       PRIMARY KEY,
     public_bet_id   INTEGER      NOT NULL
                     REFERENCES public_bets(public_bet_id) ON DELETE RESTRICT,
-    player_id       INTEGER      NOT NULL
-                    REFERENCES players(player_id) ON DELETE CASCADE,
+    -- SRS-106.11: NULL once the player's account is deleted while the entry
+    -- is unsettled. Its stake stays in the pool; the entry is never paid.
+    -- (fn_delete_account deletes the player's settled entries, SRS-106.3.)
+    player_id       INTEGER
+                    REFERENCES players(player_id) ON DELETE SET NULL,
     team_id         INTEGER      NOT NULL
                     REFERENCES teams(team_id),
     amount          BIGINT       NOT NULL
@@ -2529,6 +2617,7 @@ DECLARE
     v_refund      BOOLEAN;
     v_leftover    BIGINT;
     v_entries     INTEGER;
+    v_forfeited   INTEGER;
     r             RECORD;
 BEGIN
     SELECT outcome INTO v_outcome FROM public_bets WHERE public_bet_id = p_public_bet_id FOR UPDATE;
@@ -2539,26 +2628,35 @@ BEGIN
         RETURN jsonb_build_object('status', 'already_settled', 'outcome', v_outcome);
     END IF;
 
-    SELECT COALESCE(SUM(amount), 0), COUNT(*)
-      INTO v_pool, v_entries
+    -- The whole pool, including the stakes of accounts deleted since they
+    -- joined (SRS-106.11: player_id NULL); those entries are never paid.
+    SELECT COALESCE(SUM(amount), 0), COUNT(*), COUNT(*) FILTER (WHERE player_id IS NULL)
+      INTO v_pool, v_entries, v_forfeited
       FROM public_bet_entries
      WHERE public_bet_id = p_public_bet_id;
 
+    -- What the remaining players staked on the winner: the pool is shared
+    -- among them in proportion to it.
     IF p_winning_team_id IS NOT NULL THEN
         SELECT COALESCE(SUM(amount), 0)
           INTO v_win_total
           FROM public_bet_entries
          WHERE public_bet_id = p_public_bet_id
-           AND team_id = p_winning_team_id;
+           AND team_id = p_winning_team_id
+           AND player_id IS NOT NULL;
     END IF;
 
+    -- No winner, or no remaining player backed it: the remaining players get
+    -- their stakes back (SRS-106.11).
     v_refund := p_winning_team_id IS NULL OR v_win_total = 0;
 
     IF v_refund THEN
-        UPDATE public_bet_entries SET payout = amount WHERE public_bet_id = p_public_bet_id;
+        UPDATE public_bet_entries
+           SET payout = CASE WHEN player_id IS NULL THEN 0 ELSE amount END
+         WHERE public_bet_id = p_public_bet_id;
     ELSE
         UPDATE public_bet_entries
-           SET payout = CASE WHEN team_id = p_winning_team_id
+           SET payout = CASE WHEN team_id = p_winning_team_id AND player_id IS NOT NULL
                              THEN div(amount::NUMERIC * v_pool, v_win_total)
                              ELSE 0
                         END
@@ -2576,6 +2674,7 @@ BEGIN
                                  FROM public_bet_entries
                                 WHERE public_bet_id = p_public_bet_id
                                   AND team_id = p_winning_team_id
+                                  AND player_id IS NOT NULL
                                 ORDER BY amount DESC, placed_at, entry_id
                                 LIMIT 1);
         END IF;
@@ -2585,6 +2684,7 @@ BEGIN
         SELECT player_id, amount, payout
           FROM public_bet_entries
          WHERE public_bet_id = p_public_bet_id
+           AND player_id IS NOT NULL
          ORDER BY player_id
     LOOP
         PERFORM 1 FROM players WHERE player_id = r.player_id FOR UPDATE;
@@ -2613,7 +2713,8 @@ BEGIN
     RETURN jsonb_build_object('status', 'settled',
                               'outcome', CASE WHEN v_refund THEN 'Refunded' ELSE 'Settled' END,
                               'pool', v_pool,
-                              'entries', v_entries);
+                              'entries', v_entries,
+                              'forfeited', v_forfeited);
 END;
 $$;
 
@@ -3303,6 +3404,20 @@ BEGIN
      WHERE player_id = p_player_id
     RETURNING balance INTO v_balance;
 
+    -- SRS-117/118: the spin's result in the player's roulette row of
+    -- player_game_stats: only the profit as money won (SRS-117.3), the
+    -- whole amount lost as money lost (SRS-117.6), and nothing when the
+    -- spin breaks even (SRS-117.7). Never the balance's other moves.
+    IF v_returned <> v_staked::BIGINT THEN
+        INSERT INTO player_game_stats (player_id, game_code, money_won, money_lost)
+        VALUES (p_player_id, 'roulette',
+                GREATEST(v_returned - v_staked::BIGINT, 0),
+                GREATEST(v_staked::BIGINT - v_returned, 0))
+        ON CONFLICT (player_id, game_code) DO UPDATE
+           SET money_won  = player_game_stats.money_won  + EXCLUDED.money_won,
+               money_lost = player_game_stats.money_lost + EXCLUDED.money_lost;
+    END IF;
+
     RETURN jsonb_build_object('status', 'spun',
                               'spin_id', v_spin_id,
                               'winning_number', n,
@@ -3481,6 +3596,20 @@ BEGIN
        SET balance = balance - p_bet + v_payout
      WHERE player_id = p_player_id
     RETURNING balance INTO v_balance;
+
+    -- SRS-117/118: the spin's result in the player's slots row of
+    -- player_game_stats: only the profit as money won (SRS-117.3), the
+    -- whole bet lost as money lost (SRS-117.6), and nothing when the spin
+    -- pays back exactly the bet (SRS-117.7).
+    IF v_payout <> p_bet THEN
+        INSERT INTO player_game_stats (player_id, game_code, money_won, money_lost)
+        VALUES (p_player_id, 'slots',
+                GREATEST(v_payout - p_bet, 0),
+                GREATEST(p_bet - v_payout, 0))
+        ON CONFLICT (player_id, game_code) DO UPDATE
+           SET money_won  = player_game_stats.money_won  + EXCLUDED.money_won,
+               money_lost = player_game_stats.money_lost + EXCLUDED.money_lost;
+    END IF;
 
     RETURN jsonb_build_object('status', 'spun',
                               'spin_id', v_spin_id,

@@ -20,6 +20,7 @@ import {
   type PokerActionRequest,
   type PokerSyncPayload,
 } from '../../lib/pokerRealtime';
+import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // How long to wait for the poker server's ack before giving up — e.g. when
 // `npm run realtime` isn't running, nothing would ever answer.
@@ -56,7 +57,7 @@ export function usePlayerProfile() {
   // other games: the login page hands them to a check-in tablet and brings
   // them back once they've logged in (SRS-108.8).
   useEffect(() => {
-    const stored = localStorage.getItem('player_token');
+    const stored = getPlayerToken();
     setToken(stored);
     if (!stored) {
       setLoading(false);
@@ -69,7 +70,7 @@ export function usePlayerProfile() {
     fetch('/api/profile?photo=none', { headers: { Authorization: `Bearer ${stored}` } })
       .then(async (res) => {
         if (res.status === 401) {
-          localStorage.removeItem('player_token');
+          forgetRefusedLogin();
           setToken(null);
           router.replace('/login');
           return;

@@ -1,30 +1,11 @@
 import { randomInt } from 'crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../../../lib/supabase';
-import { getPlayerIdForToken } from '../../../lib/auth';
+import { requirePlayerId } from '../../../lib/auth';
 import { msUntilAvailable, pickDailyLoginBoxReward } from '../../../lib/dailyLoginBox';
 import { serverError } from '../../../lib/serverError';
 
-function getToken(request: Request): string | null {
-  const auth = request.headers.get('Authorization');
-  return auth?.startsWith('Bearer ') ? auth.slice(7) : null;
-}
-
-// SRS-128.20: only logged-in players can see or open their Daily Login Box.
-async function requirePlayerId(request: Request, supabase: SupabaseClient) {
-  const token = getToken(request);
-  if (!token) return { playerId: null, errorResponse: Response.json({ error: 'Unauthorized' }, { status: 401 }) };
-
-  const playerId = await getPlayerIdForToken(supabase, token);
-  if (playerId === null) {
-    return {
-      playerId: null,
-      errorResponse: Response.json({ error: 'Invalid or expired session.' }, { status: 401 }),
-    };
-  }
-
-  return { playerId, errorResponse: null };
-}
+// SRS-128.20: only logged-in players can see or open their Daily Login Box;
+// requirePlayerId() (lib/auth.ts) gives anyone else a 401.
 
 // SRS-128.13 / SRS-128.18: whether the box can be opened, and if not, how
 // long until it can, from the saved next-available time. msRemaining is
@@ -39,7 +20,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase
     .from('daily_login_box_claims')
     .select('next_available_at')
-    .eq('player_id', playerId!)
+    .eq('player_id', playerId)
     .order('next_available_at', { ascending: false })
     .limit(1)
     .maybeSingle();

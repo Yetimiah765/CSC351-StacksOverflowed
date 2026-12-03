@@ -32,7 +32,7 @@ export default function PasswordEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const currentRef = useRef<HTMLInputElement>(null);
-  const ids = { current: useId(), next: useId(), confirm: useId() };
+  const ids = { current: useId(), next: useId(), confirm: useId(), mismatch: useId() };
 
   const mismatch = confirmPassword !== '' && newPassword !== confirmPassword;
 
@@ -101,13 +101,18 @@ export default function PasswordEditor({
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
             aria-invalid={mismatch}
+            aria-describedby={mismatch ? ids.mismatch : undefined}
             className={INPUT_CLASS}
           />
-          {mismatch ? (
-            <p aria-live="polite" className="mt-2 text-sm font-semibold text-red-400">
-              The new passwords don&apos;t match.
-            </p>
-          ) : null}
+          {/* SRS-NFR-109: read out as it appears (the region is always
+              there), and again on coming back to the box, which it describes. */}
+          <div role="status">
+            {mismatch ? (
+              <p id={ids.mismatch} className="mt-2 text-sm font-semibold text-red-400">
+                The new passwords don&apos;t match.
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
     </EditDialog>

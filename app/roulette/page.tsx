@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import BackToHome from '../../components/BackToHome';
@@ -21,7 +22,11 @@ import {
   type PocketColor,
   type TableBet,
 } from '../../lib/roulette/bets';
+import { canDraw3d } from '../../lib/checkIn';
 import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
+
+// SRS-302.9: three.js is only fetched when the 3D table is drawn.
+const RouletteTable3D = dynamic(() => import('../../components/roulette/RouletteTable3D'), { ssr: false });
 
 type PendingBet = TableBet;
 
@@ -113,6 +118,10 @@ export default function RoulettePage() {
   const committed = useRef<SpinResponse | null>(null);
   // Whether the spin in progress was started with Let it ride (SRS-305.4).
   const rideRef = useRef(false);
+  // SRS-302.9: whether this browser can draw the 3D table (null until checked).
+  const [threeD, setThreeD] = useState<boolean | null>(null);
+
+  useEffect(() => setThreeD(canDraw3d()), []);
 
   // SRS-301.10 / SRS-108.3: only signed-in players can play; guests log in first.
   useEffect(() => {
@@ -186,6 +195,12 @@ export default function RoulettePage() {
     rideRef.current = letItRide;
     setSpinning(true);
     setMessage(null);
+    // SRS-302.9: on a phone the player has scrolled down to Spin, past the
+    // wheel; bring it back into view to watch it land.
+    if (threeD && window.innerWidth < 1024 && window.scrollY > 0) {
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    }
 
     try {
       const res = await fetch('/api/roulette/spin', {
@@ -260,212 +275,293 @@ export default function RoulettePage() {
   const net = lastSpin ? lastSpin.returned - lastSpin.staked : 0;
   const outcome = lastSpin ? spinOutcome(lastSpin.staked, lastSpin.returned) : null;
 
+  const header = (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight">Roulette</h1>
+        <p className="text-sm text-emerald-200/70">European wheel · single zero · bets up to {MAX_TOTAL_BET} coins a spin</p>
+      </div>
+      <div className="flex gap-3 text-sm">
+        <Stat label="Available" value={available === null ? '—' : available.toLocaleString()} />
+        <Stat label="Total bet" value={totalBet.toLocaleString()} highlight={totalBet > 0} />
+      </div>
+    </header>
+  );
+
+  // SRS-303.5: the win or loss animation plays over the wheel once it zooms back out.
+  const banner = <SpinResultBanner spinKey={resultCount} mood={outcome?.mood ?? null} amount={outcome?.amount ?? 0} />;
+
+  const resultCard = (
+    <div
+      key={resultCount}
+      className={`rounded-2xl border border-white/10 bg-slate-950/70 p-4 text-center backdrop-blur-sm ${
+        !spinning && outcome?.mood === 'win' ? 'roulette-card-win' : ''
+      } ${!spinning && outcome?.mood === 'loss' ? 'roulette-card-loss' : ''}`}
+    >
+      {spinning ? (
+        <p className="py-3 text-lg font-semibold text-amber-200">No more bets…</p>
+      ) : lastSpin ? (
+        <div className="flex items-center justify-center gap-4">
+          <span
+            className={`flex h-16 w-16 items-center justify-center rounded-full border-4 border-yellow-300 text-2xl font-bold ${
+              POCKET_BG[pocketColor(lastSpin.number)]
+            }`}
+          >
+            {lastSpin.number}
+          </span>
+          <div className="text-left">
+            <p className="text-sm capitalize text-slate-300">{pocketColor(lastSpin.number)}</p>
+            <p className={`text-xl font-bold ${net > 0 ? 'text-emerald-300' : net < 0 ? 'text-red-300' : 'text-slate-200'}`}>
+              {outcome?.mood === 'win'
+                ? `Won ${outcome.amount.toLocaleString()} coins`
+                : outcome?.mood === 'loss'
+                  ? `Lost ${outcome.amount.toLocaleString()} coins`
+                  : 'Broke even'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="py-3 text-slate-300">Place your bets, then spin.</p>
+      )}
+    </div>
+  );
+
+  const recentNumbers = history.length > 0 && (
+    <div>
+      <p className="mb-2 text-xs uppercase tracking-wider text-slate-400">Recent numbers</p>
+      <div className="flex flex-wrap gap-1.5">
+        {history.map((n, i) => (
+          <span
+            key={i}
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${POCKET_BG[pocketColor(n)]} ${
+              i === 0 ? 'ring-2 ring-yellow-300' : 'opacity-80'
+            }`}
+          >
+            {n}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  const bettingTable = (
+    <div
+      className={`overflow-x-auto rounded-3xl border-[10px] border-amber-900 shadow-2xl shadow-black/60 ${
+        threeD ? 'bg-emerald-800/90 p-3 backdrop-blur-sm' : 'bg-emerald-800 p-4'
+      }`}
+    >
+      <div
+        className={`grid min-w-[44rem] grid-cols-[3.25rem_repeat(12,minmax(0,1fr))_3.75rem] ${
+          threeD ? 'grid-rows-[repeat(3,3rem)_2.5rem_2.5rem]' : 'grid-rows-[repeat(3,3.5rem)_3rem_3rem]'
+        }`}
+      >
+        <Spot {...spotProps({ type: 'Number', number: 0 })} style={{ gridColumn: 1, gridRow: '1 / 4' }} className="rounded-l-full bg-emerald-600 text-xl">
+          0
+        </Spot>
+
+        {Array.from({ length: 36 }, (_, i) => i + 1).map((n) => (
+          <Spot key={n} {...spotProps({ type: 'Number', number: n })} style={numberCell(n)} className={`${POCKET_BG[pocketColor(n)]} text-lg`}>
+            {n}
+          </Spot>
+        ))}
+
+        {COLUMN_SPOTS.map(({ type, row }) => (
+          <Spot key={type} {...spotProps({ type })} style={{ gridColumn: 14, gridRow: row }} className="bg-emerald-800 text-xs">
+            2 to 1
+          </Spot>
+        ))}
+
+        {DOZEN_SPOTS.map(({ type, label, col }) => (
+          <Spot key={type} {...spotProps({ type })} style={{ gridColumn: col, gridRow: 4 }} className="bg-emerald-800 text-sm tracking-wide">
+            {label}
+          </Spot>
+        ))}
+
+        {EVEN_MONEY_SPOTS.map(({ type, label, col }) => (
+          <Spot key={type} {...spotProps({ type })} style={{ gridColumn: col, gridRow: 5 }} className="bg-emerald-800 text-sm tracking-wide">
+            {type === 'Red' || type === 'Black' ? (
+              <span
+                className={`h-6 w-6 rotate-45 border border-white/70 ${type === 'Red' ? 'bg-red-700' : 'bg-slate-950'}`}
+                aria-hidden
+              />
+            ) : (
+              label
+            )}
+          </Spot>
+        ))}
+      </div>
+    </div>
+  );
+
+  const controls = (
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/70 p-4 backdrop-blur-sm">
+      <div className="flex items-center gap-2" role="radiogroup" aria-label="Chip value">
+        {CHIP_VALUES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={selectedChip === value}
+            disabled={spinning}
+            onClick={() => setSelectedChip(value)}
+            className={`flex h-12 w-12 items-center justify-center rounded-full border-4 border-dashed border-white/80 text-sm font-bold shadow-lg transition disabled:opacity-50 ${
+              CHIP_STYLE[value]
+            } ${selectedChip === value ? '-translate-y-1 ring-4 ring-yellow-300' : 'opacity-80 hover:opacity-100'}`}
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={undo}
+          disabled={spinning || placements.length === 0}
+          className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40"
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          onClick={clearBets}
+          disabled={spinning || pending.length === 0}
+          className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40"
+        >
+          Clear Bets
+        </button>
+        {/* SRS-305.4: spin and keep these bets on the table afterwards. */}
+        <button
+          type="button"
+          onClick={() => spin(true)}
+          disabled={spinning || pending.length === 0}
+          title="Spin, then keep the same bets on the table until you clear them"
+          className="rounded-lg border-2 border-emerald-400 bg-emerald-600/80 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:border-dashed disabled:border-emerald-400/70 disabled:bg-transparent disabled:text-emerald-200 disabled:shadow-none"
+        >
+          Let it ride
+        </button>
+        <button
+          type="button"
+          onClick={() => spin(false)}
+          disabled={spinning || pending.length === 0}
+          // SRS-302.4: disabled with no bets, but it says why instead of only fading out.
+          className={`min-w-[11rem] rounded-lg border-2 px-8 py-2 text-base font-black uppercase tracking-wide transition ${
+            spinning
+              ? 'cursor-wait border-amber-400 bg-amber-900/60 text-amber-200'
+              : pending.length === 0
+                ? 'cursor-not-allowed border-dashed border-amber-400/80 bg-slate-950/60 text-amber-200'
+                : 'roulette-spin-ready border-yellow-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 shadow-lg shadow-amber-500/40 hover:brightness-110'
+          }`}
+        >
+          {spinButtonLabel(spinning, pending.length > 0)}
+        </button>
+      </div>
+    </div>
+  );
+
+  const alert = message && (
+    <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950/80 px-3 py-2 text-sm text-red-200">
+      {message}
+    </p>
+  );
+
+  const lastSpinBets = lastSpin && !spinning && (
+    <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4 backdrop-blur-sm">
+      <p className="mb-2 text-sm font-semibold text-slate-300">Last spin</p>
+      <ul className="divide-y divide-white/5 text-sm">
+        {lastSpin.bets.map((bet) => (
+          <li key={spotKey(bet.spot)} className="flex justify-between py-1.5">
+            <span>
+              {spotLabel(bet.spot)} <span className="text-slate-400">· {bet.amount}</span>
+            </span>
+            {bet.returned > 0 ? (
+              <span className="font-semibold text-emerald-300">Won {bet.returned}</span>
+            ) : (
+              <span className="text-slate-400">Lost</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  // SRS-302.9: the table in 3D behind everything, seen from the seat, with
+  // the controls laid over it, as the casino floor lays its prompts over the
+  // room. Until the browser's been checked (threeD null) only the dark room
+  // shows, so the 2D page doesn't flash first.
+  if (threeD !== false) {
+    return (
+      <main className="relative min-h-page bg-[#07060a] text-slate-100">
+        <div className="fixed inset-x-0 bottom-0 top-16 z-0">
+          {threeD && <RouletteTable3D target={target} spinId={spinId} onStopped={handleStopped} />}
+          {banner}
+        </div>
+        <div className="pointer-events-none relative z-10 flex min-h-page flex-col px-4 py-4">
+          {/* A slim bar, so the wheel shows between it and the betting board */}
+          <div className="pointer-events-auto mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-slate-950/60 px-3 py-2 backdrop-blur-sm">
+            <BackToHome />
+            <h1 className="text-xl font-semibold tracking-tight">Roulette</h1>
+            <p className="hidden text-xs text-emerald-200/70 md:block">European wheel · single zero · bets up to {MAX_TOTAL_BET} coins a spin</p>
+            <div className="ml-auto flex gap-4 text-sm">
+              <span>
+                <span className="text-slate-400">Available </span>
+                <span className="font-bold">{available === null ? '—' : available.toLocaleString()}</span>
+              </span>
+              <span>
+                <span className="text-slate-400">Total bet </span>
+                <span className={`font-bold ${totalBet > 0 ? 'text-yellow-300' : ''}`}>{totalBet.toLocaleString()}</span>
+              </span>
+            </div>
+          </div>
+          {/* On a wide screen the result sits top left and the last spin's bets top
+              right, either side of the wheel, out of the page's flow, so they never
+              push the board (and Spin) down. On a narrow one they stack above it. */}
+          {/* On a narrow screen the board would cover the wheel: leave room for it */}
+          <div aria-hidden className="h-[38vh] shrink-0 lg:hidden" />
+          <div className="relative mx-auto mt-3 flex w-full max-w-6xl flex-1 flex-col justify-end gap-4">
+            <aside className="pointer-events-auto order-last flex w-full flex-col gap-3 lg:absolute lg:left-0 lg:top-0 lg:order-none lg:max-w-[18rem]">
+              {resultCard}
+              {recentNumbers && <div className="rounded-2xl bg-slate-950/60 p-3 backdrop-blur-sm">{recentNumbers}</div>}
+            </aside>
+            {lastSpinBets && (
+              <aside className="pointer-events-auto order-last max-h-60 w-full overflow-y-auto rounded-2xl lg:absolute lg:right-0 lg:top-0 lg:order-none lg:max-w-[18rem]">
+                {lastSpinBets}
+              </aside>
+            )}
+            <section className="pointer-events-auto flex min-w-0 flex-col gap-3">
+              {alert}
+              {bettingTable}
+              {controls}
+            </section>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-page bg-[radial-gradient(ellipse_at_top,_#064e3b_0%,_#020617_60%)] px-4 py-8 text-slate-100">
       <div className="mx-auto w-full max-w-6xl">
         <BackToHome className="mb-4" />
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Roulette</h1>
-            <p className="text-sm text-emerald-200/70">European wheel · single zero · bets up to {MAX_TOTAL_BET} coins a spin</p>
-          </div>
-          <div className="flex gap-3 text-sm">
-            <Stat label="Available" value={available === null ? '—' : available.toLocaleString()} />
-            <Stat label="Total bet" value={totalBet.toLocaleString()} highlight={totalBet > 0} />
-          </div>
-        </header>
+        {header}
 
         <div className="mt-6 grid gap-8 lg:grid-cols-[20rem_1fr]">
           {/* Wheel and result */}
           <section className="flex flex-col gap-5">
-            {/* SRS-303.5: the win or loss animation plays over the wheel once it zooms back out. */}
             <div className="relative">
               <RouletteWheel target={target} spinId={spinId} onStopped={handleStopped} />
-              <SpinResultBanner spinKey={resultCount} mood={outcome?.mood ?? null} amount={outcome?.amount ?? 0} />
+              {banner}
             </div>
-
-            <div
-              key={resultCount}
-              className={`rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-center ${
-                !spinning && outcome?.mood === 'win' ? 'roulette-card-win' : ''
-              } ${!spinning && outcome?.mood === 'loss' ? 'roulette-card-loss' : ''}`}
-            >
-              {spinning ? (
-                <p className="py-3 text-lg font-semibold text-amber-200">No more bets…</p>
-              ) : lastSpin ? (
-                <div className="flex items-center justify-center gap-4">
-                  <span
-                    className={`flex h-16 w-16 items-center justify-center rounded-full border-4 border-yellow-300 text-2xl font-bold ${
-                      POCKET_BG[pocketColor(lastSpin.number)]
-                    }`}
-                  >
-                    {lastSpin.number}
-                  </span>
-                  <div className="text-left">
-                    <p className="text-sm capitalize text-slate-300">{pocketColor(lastSpin.number)}</p>
-                    <p className={`text-xl font-bold ${net > 0 ? 'text-emerald-300' : net < 0 ? 'text-red-300' : 'text-slate-200'}`}>
-                      {outcome?.mood === 'win'
-                        ? `Won ${outcome.amount.toLocaleString()} coins`
-                        : outcome?.mood === 'loss'
-                          ? `Lost ${outcome.amount.toLocaleString()} coins`
-                          : 'Broke even'}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <p className="py-3 text-slate-300">Place your bets, then spin.</p>
-              )}
-            </div>
-
-            {history.length > 0 && (
-              <div>
-                <p className="mb-2 text-xs uppercase tracking-wider text-slate-400">Recent numbers</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {history.map((n, i) => (
-                    <span
-                      key={i}
-                      className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${POCKET_BG[pocketColor(n)]} ${
-                        i === 0 ? 'ring-2 ring-yellow-300' : 'opacity-80'
-                      }`}
-                    >
-                      {n}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            {resultCard}
+            {recentNumbers}
           </section>
 
           {/* Betting table and controls */}
           <section className="flex min-w-0 flex-col gap-5">
-            <div className="overflow-x-auto rounded-3xl border-[10px] border-amber-900 bg-emerald-800 p-4 shadow-2xl shadow-black/60">
-              <div className="grid min-w-[44rem] grid-cols-[3.25rem_repeat(12,minmax(0,1fr))_3.75rem] grid-rows-[repeat(3,3.5rem)_3rem_3rem]">
-                <Spot {...spotProps({ type: 'Number', number: 0 })} style={{ gridColumn: 1, gridRow: '1 / 4' }} className="rounded-l-full bg-emerald-600 text-xl">
-                  0
-                </Spot>
-
-                {Array.from({ length: 36 }, (_, i) => i + 1).map((n) => (
-                  <Spot key={n} {...spotProps({ type: 'Number', number: n })} style={numberCell(n)} className={`${POCKET_BG[pocketColor(n)]} text-lg`}>
-                    {n}
-                  </Spot>
-                ))}
-
-                {COLUMN_SPOTS.map(({ type, row }) => (
-                  <Spot key={type} {...spotProps({ type })} style={{ gridColumn: 14, gridRow: row }} className="bg-emerald-800 text-xs">
-                    2 to 1
-                  </Spot>
-                ))}
-
-                {DOZEN_SPOTS.map(({ type, label, col }) => (
-                  <Spot key={type} {...spotProps({ type })} style={{ gridColumn: col, gridRow: 4 }} className="bg-emerald-800 text-sm tracking-wide">
-                    {label}
-                  </Spot>
-                ))}
-
-                {EVEN_MONEY_SPOTS.map(({ type, label, col }) => (
-                  <Spot key={type} {...spotProps({ type })} style={{ gridColumn: col, gridRow: 5 }} className="bg-emerald-800 text-sm tracking-wide">
-                    {type === 'Red' || type === 'Black' ? (
-                      <span
-                        className={`h-6 w-6 rotate-45 border border-white/70 ${type === 'Red' ? 'bg-red-700' : 'bg-slate-950'}`}
-                        aria-hidden
-                      />
-                    ) : (
-                      label
-                    )}
-                  </Spot>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-              <div className="flex items-center gap-2" role="radiogroup" aria-label="Chip value">
-                {CHIP_VALUES.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedChip === value}
-                    disabled={spinning}
-                    onClick={() => setSelectedChip(value)}
-                    className={`flex h-12 w-12 items-center justify-center rounded-full border-4 border-dashed border-white/80 text-sm font-bold shadow-lg transition disabled:opacity-50 ${
-                      CHIP_STYLE[value]
-                    } ${selectedChip === value ? '-translate-y-1 ring-4 ring-yellow-300' : 'opacity-80 hover:opacity-100'}`}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={undo}
-                  disabled={spinning || placements.length === 0}
-                  className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40"
-                >
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  onClick={clearBets}
-                  disabled={spinning || pending.length === 0}
-                  className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40"
-                >
-                  Clear Bets
-                </button>
-                {/* SRS-305.4: spin and keep these bets on the table afterwards. */}
-                <button
-                  type="button"
-                  onClick={() => spin(true)}
-                  disabled={spinning || pending.length === 0}
-                  title="Spin, then keep the same bets on the table until you clear them"
-                  className="rounded-lg border-2 border-emerald-400 bg-emerald-600/80 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:border-dashed disabled:border-emerald-400/70 disabled:bg-transparent disabled:text-emerald-200 disabled:shadow-none"
-                >
-                  Let it ride
-                </button>
-                <button
-                  type="button"
-                  onClick={() => spin(false)}
-                  disabled={spinning || pending.length === 0}
-                  // SRS-302.4: disabled with no bets, but it says why instead of only fading out.
-                  className={`min-w-[11rem] rounded-lg border-2 px-8 py-2 text-base font-black uppercase tracking-wide transition ${
-                    spinning
-                      ? 'cursor-wait border-amber-400 bg-amber-900/60 text-amber-200'
-                      : pending.length === 0
-                        ? 'cursor-not-allowed border-dashed border-amber-400/80 bg-slate-950/60 text-amber-200'
-                        : 'roulette-spin-ready border-yellow-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 shadow-lg shadow-amber-500/40 hover:brightness-110'
-                  }`}
-                >
-                  {spinButtonLabel(spinning, pending.length > 0)}
-                </button>
-              </div>
-            </div>
-
-            {message && (
-              <p role="alert" className="rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-                {message}
-              </p>
-            )}
-
-            {lastSpin && !spinning && (
-              <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                <p className="mb-2 text-sm font-semibold text-slate-300">Last spin</p>
-                <ul className="divide-y divide-white/5 text-sm">
-                  {lastSpin.bets.map((bet) => (
-                    <li key={spotKey(bet.spot)} className="flex justify-between py-1.5">
-                      <span>
-                        {spotLabel(bet.spot)} <span className="text-slate-400">· {bet.amount}</span>
-                      </span>
-                      {bet.returned > 0 ? (
-                        <span className="font-semibold text-emerald-300">Won {bet.returned}</span>
-                      ) : (
-                        <span className="text-slate-400">Lost</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {bettingTable}
+            {controls}
+            {alert}
+            {lastSpinBets}
           </section>
         </div>
       </div>

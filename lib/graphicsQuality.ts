@@ -1,5 +1,5 @@
 // The casino floor and lobby's graphics quality (SRS-107.13). They start at
-// high, with the richer lighting (SRS-107.14 to SRS-107.16), and watch how
+// high, with the richer lighting (SRS-107.14 and SRS-107.16), and watch how
 // smoothly the device draws them: if the frame rate stays below LOW_FPS for
 // SLOW_SECONDS in a row, they turn the richer lighting down without
 // reloading or rebuilding shaders, and this browser remembers it, so later

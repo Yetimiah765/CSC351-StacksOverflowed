@@ -3,7 +3,7 @@
 import { Html } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import {
   BAR,
@@ -74,7 +74,9 @@ import { SIPS_PER_DRINK, STUMBLE_SPEED, noStumble, stepStumble } from '../../lib
 import { BASIN_FLOOR, BASIN_WATER } from './Fountain';
 import CasinoFront, { CASINO_DOOR_HALF, CASINO_DOOR_HEIGHT, FRONT_WALL_Z } from './CasinoFront';
 import Lobby, { LOBBY_HALF_WIDTH, LOBBY_HEIGHT, LOBBY_NORTH_Z, LOBBY_SOUTH_Z, type LobbyState } from './Lobby';
-import { carpetTexture, neonTexture, wallTexture } from './textures';
+import RoomReflections, { QualityContext } from './RoomReflections';
+import { carpetTexture, floorShadowTexture, neonTexture, wallTexture } from './textures';
+import { SHADOW_HEIGHT, SHADOW_STRENGTH, floorShadowPatches, type ShadowPatch } from '../../lib/floorShadows';
 
 // The home page's casino floor in 3D (CasinoFloor.tsx is the page around
 // it): a third-person walk around the room, the camera following behind the
@@ -1606,12 +1608,15 @@ function Room({
   const sign = useMemo(() => neonTexture('STACKS OVERFLOWED', '#fbbf24'), []);
   return (
     <group>
-      {/* Polished floor: a clear coat that catches the lights. (A true mirror,
+      {/* Polished floor: a clear coat that catches the lights. It doesn't
+          reflect the room's picture (SRS-107.14, envMapIntensity 0): a picture
+          taken from one spot knows only directions, so on a big flat mirror
+          the sign showed up huge in the middle of the floor. (A true mirror,
           MeshReflectorMaterial, drew the whole room twice a frame and needed a
           second copy of every shader, freezing the page for seconds at start.) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[middleX, 0, centerZ]} receiveShadow>
         <planeGeometry args={[width, depth]} />
-        <meshPhysicalMaterial color="#0b0f19" roughness={0.5} metalness={0.3} clearcoat={1} clearcoatRoughness={0.12} />
+        <meshPhysicalMaterial color="#0b0f19" roughness={0.5} metalness={0.3} clearcoat={1} clearcoatRoughness={0.12} envMapIntensity={0} />
       </mesh>
       {/* Back wall with the sign and a neon strip, and side walls; the front
           (the rail, the foyer and the front wall with the doors) is CasinoFront */}
@@ -1825,6 +1830,51 @@ function Rug({ object }: { object: FloorObject }) {
 }
 
 /** A spotlight hanging over a game. */
+/**
+ * SRS-107.16: soft shadows on the floor under each game (its table or
+ * machine, chairs and dealer) and under the pillars and plants, as the light
+ * above would cast them: painted patches laid out once from the shapes that
+ * block the way (floorShadowPatches()), two instanced meshes, so two draw
+ * calls and no per-frame work. (Real shadows from the five games'
+ * spotlights made every pixel check five shadow maps: the lobby fell from 89
+ * to 54 frames a second and froze for 0.6 s compiling their shaders.)
+ */
+function FloorShadows() {
+  // Shown at high quality (SRS-107.13); hiding them changes no shader.
+  const quality = useContext(QualityContext);
+  const patches = useMemo(() => floorShadowPatches(), []);
+  const round = useMemo(() => floorShadowTexture(true), []);
+  const box = useMemo(() => floorShadowTexture(false), []);
+  return (
+    <group visible={quality === 'high'}>
+      <ShadowPatches patches={patches.filter((patch) => patch.round)} map={round} />
+      <ShadowPatches patches={patches.filter((patch) => !patch.round)} map={box} />
+    </group>
+  );
+}
+
+function ShadowPatches({ patches, map }: { patches: ShadowPatch[]; map: THREE.Texture }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const instances = mesh.current;
+    if (!instances) return;
+    const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    const matrix = new THREE.Matrix4();
+    patches.forEach((patch, i) => {
+      matrix.compose(new THREE.Vector3(patch.x, SHADOW_HEIGHT, patch.z), flat, new THREE.Vector3(patch.w, patch.d, 1));
+      instances.setMatrixAt(i, matrix);
+    });
+    instances.instanceMatrix.needsUpdate = true;
+    instances.computeBoundingSphere();
+  }, [patches]);
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, patches.length]}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial map={map} transparent opacity={SHADOW_STRENGTH} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
 function Spot({ x, z, color = '#ffe8c2', intensity = 45 }: { x: number; z: number; color?: string; intensity?: number }) {
   const light = useRef<THREE.SpotLight>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
@@ -2119,6 +2169,8 @@ function Floor({
   return (
     <>
       <CameraControls camera={camera} />
+      {/* SRS-107.14: shiny surfaces reflect the room they're in. */}
+      <RoomReflections lobby={lobby} />
       {/* Low, warm light overall, so each game's own spotlight makes a pool of light on the floor. */}
       <ambientLight intensity={0.16} color="#ffd9b0" />
       <hemisphereLight args={['#334155', '#07090f', 0.32]} />
@@ -2137,6 +2189,8 @@ function Floor({
       <pointLight position={[0, 3.2, toWorld(0, 2)[1] + 0.8]} color="#fbbf24" intensity={7} distance={9} />
 
       <Room lobbyState={lobby} doorsOutlined={(nearDoors === 'floor' && Boolean(canLeave) && !leaving) || (nearDoors === 'lobby' && guest && !checkingIn)} onDoorsClick={handleDoorsClick} />
+      {/* SRS-107.16: soft shadows under the games, pillars and plants. */}
+      <FloorShadows />
       {/* Always there, so walking out shows it without new shaders to build:
           it's hidden (its lights at zero) except while a guest is in it or the player walks in or out. */}
       <Lobby
@@ -2292,7 +2346,9 @@ export default function Scene({ paused, ...props }: Props) {
       >
         <color attach="background" args={['#04060b']} />
         <fog attach="fog" args={['#04060b', 12, 32]} />
-        <Floor {...props} />
+        <QualityContext.Provider value={quality}>
+          <Floor {...props} />
+        </QualityContext.Provider>
         <Warmup onReady={onReady} />
         {ready && quality === 'high' ? <QualityWatch onSlow={stepDown} /> : null}
       </Canvas>

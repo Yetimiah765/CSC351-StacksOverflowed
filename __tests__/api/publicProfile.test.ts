@@ -8,6 +8,7 @@ function makeTableMock() {
   const builder: {
     select: ReturnType<typeof vi.fn>;
     eq: ReturnType<typeof vi.fn>;
+    limit: ReturnType<typeof vi.fn>;
     maybeSingle: ReturnType<typeof vi.fn>;
     then: (onResolve: (value: unknown) => unknown, onReject?: (reason: unknown) => unknown) => Promise<unknown>;
     defaultResult: { data: unknown; error: unknown };
@@ -15,6 +16,7 @@ function makeTableMock() {
   } = {
     select: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    limit: vi.fn(() => builder),
     maybeSingle: vi.fn(() => Promise.resolve(builder.maybeSingleResult)),
     then: (onResolve, onReject) => Promise.resolve(builder.defaultResult).then(onResolve, onReject),
     defaultResult: { data: [], error: null },
@@ -30,6 +32,7 @@ const tables = {
   player_equipped_cosmetics: makeTableMock(),
   player_cosmetics: makeTableMock(),
   player_sessions: makeTableMock(),
+  poker_seats: makeTableMock(),
 };
 const from = vi.fn((table: keyof typeof tables) => tables[table]);
 
@@ -58,6 +61,8 @@ describe('Public profile API route', () => {
     }
     tables.usernames.maybeSingleResult = { data: { username: 'Ace777' }, error: null };
     tables.players.maybeSingleResult = { data: { bio: null, profile_photo: null }, error: null };
+    // Sitting at a poker table, so the profile is open to anyone (SRS-121.2, bug #1129).
+    tables.poker_seats.maybeSingleResult = { data: { table_id: 1 }, error: null };
   });
 
   it("returns the player's current username to anyone (SRS-121.3)", async () => {
@@ -299,8 +304,8 @@ describe('Public profile API route', () => {
     expect([asGuest.status, asOtherPlayer.status]).toEqual([200, 200]);
     const guestBody = await asGuest.json();
     expect(await asOtherPlayer.json()).toEqual(guestBody);
-    // Being logged in unlocks nothing: the route never even looks at the session.
-    expect(from).not.toHaveBeenCalledWith('player_sessions');
+    // Being logged in as someone else unlocks nothing: the session is looked
+    // at only to see whether it's the profile's own player (bug #1129).
     expect(guestBody).not.toHaveProperty('games');
   });
 
@@ -318,6 +323,97 @@ describe('Public profile API route', () => {
     expect([body.moneyWon, body.moneyLost]).toEqual([345, 120]);
     expect(body.games.sports_betting).toEqual({ moneyWon: 300, moneyLost: 120 });
     expect(body.games.roulette).toEqual({ moneyWon: 45, moneyLost: 0 });
+  });
+
+  describe('Who can open it (SRS-121.2, bug #1129)', () => {
+    // Player numbers count up from 1, so a profile that opened for any number
+    // let anyone list every player by counting. It opens only while the
+    // player sits at a poker table, or for the player themself.
+    const profileTables = ['usernames', 'players', 'player_game_stats', 'player_equipped_cosmetics', 'player_cosmetics'];
+    const notSeated = () => {
+      tables.poker_seats.maybeSingleResult = { data: null, error: null };
+    };
+
+    it("opens for anyone while the player is sitting at a poker table, which is how the table's window opens it", async () => {
+      const response = await get('7');
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).username).toBe('Ace777');
+      expect(tables.poker_seats.eq).toHaveBeenCalledWith('player_id', 7);
+    });
+
+    it("is not found for a guest when the player isn't at a table, with the same reply as for no such player, and reads none of the profile", async () => {
+      notSeated();
+      const hidden = await get('7');
+      const hiddenBody = await hidden.json();
+
+      expect(hidden.status).toBe(404);
+      expect(hiddenBody).toEqual({ error: 'Player not found.' });
+      for (const table of profileTables) expect(from, table).not.toHaveBeenCalledWith(table);
+
+      // A number nobody has gets exactly the same reply, so it can't tell them apart.
+      tables.usernames.maybeSingleResult = { data: null, error: null };
+      const missing = await get('999');
+      expect([missing.status, await missing.json()]).toEqual([hidden.status, hiddenBody]);
+    });
+
+    it("is not found for another logged-in player either: their login opens nothing a guest's couldn't", async () => {
+      notSeated();
+      tables.player_sessions.maybeSingleResult = { data: { player_id: 9 }, error: null };
+
+      const response = await get('7', { authorization: 'Bearer another-players-token' });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: 'Player not found.' });
+    });
+
+    it('always opens for the player themself, so their own "View your public profile" link works when they are not playing', async () => {
+      notSeated();
+      tables.player_sessions.maybeSingleResult = { data: { player_id: 7 }, error: null };
+
+      const response = await get('7', { authorization: 'Bearer owner-token' });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ playerId: 7, username: 'Ace777' });
+      // The same public fields as anyone else sees: their full statistics stay on their own profile.
+      expect(Object.keys(await (await get('7', { authorization: 'Bearer owner-token' })).json()).sort())
+        .toEqual(['bio', 'equipped', 'moneyLost', 'moneyWon', 'owned', 'photoUrl', 'playerId', 'username']);
+    });
+
+    it('treats an unknown or expired login like no login: not found, never a 401', async () => {
+      notSeated();
+      tables.player_sessions.maybeSingleResult = { data: null, error: null };
+
+      const response = await get('7', { authorization: 'Bearer not-a-live-session' });
+
+      expect(response.status).toBe(404);
+    });
+
+    it('finds only the players sitting at a table when someone counts through player numbers', async () => {
+      // Players 1 to 6 all exist; only player 4 is at a table.
+      const seat = tables.poker_seats.maybeSingle.getMockImplementation();
+      tables.poker_seats.maybeSingle.mockImplementation(() =>
+        Promise.resolve({ data: tables.poker_seats.eq.mock.calls.at(-1)?.[1] === 4 ? { table_id: 2 } : null, error: null }),
+      );
+      try {
+        const found = [];
+        for (let id = 1; id <= 6; id++) if ((await get(String(id))).status === 200) found.push(id);
+        expect(found).toEqual([4]);
+      } finally {
+        tables.poker_seats.maybeSingle.mockImplementation(seat!);
+      }
+    });
+
+    it("answers a 500 with only a plain message when it can't check the seat, and shows nothing", async () => {
+      tables.poker_seats.maybeSingleResult = { data: null, error: { message: 'relation "poker_seats" is broken', code: 'XX000' } };
+
+      const response = await get('7');
+      const body = await response.json();
+
+      expect(response.status).toBe(500);
+      expect(body).toEqual({ error: "Could not load this player's profile." });
+      for (const table of profileTables) expect(from, table).not.toHaveBeenCalledWith(table);
+    });
   });
 
   it('returns 404 for a player who does not exist (SRS-121.3)', async () => {

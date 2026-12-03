@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { compileInBackground } from './compile';
 import { retargetClip } from './retarget';
+import { CHARACTER_HEIGHT_M } from '../../lib/characters';
 
 // A person on the 3D casino floor, standing on the origin and facing +z: a
 // rigged, textured human model (public/models/) moved by motion-captured
@@ -23,6 +24,24 @@ import { retargetClip } from './retarget';
 const MODELS = { player: '/models/player.glb', staff: '/models/staff.glb' } as const;
 /** Michelle is modelled about 1.55 m tall; brought up to an average height. */
 const SCALE: Record<keyof typeof MODELS, number> = { player: 1.1, staff: 1 };
+
+/**
+ * How much to scale a model by: the two shipped ones as tuned above, and any
+ * other character the player picked (lib/characters.ts) so it stands
+ * CHARACTER_HEIGHT_M tall, whatever units it was exported in.
+ */
+const scaleCache = new Map<string, number>();
+function modelScale(url: string, scene: THREE.Object3D): number {
+  if (url === MODELS.player) return SCALE.player;
+  if (url === MODELS.staff) return SCALE.staff;
+  const cached = scaleCache.get(url);
+  if (cached) return cached;
+  scene.updateMatrixWorld(true);
+  const height = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3()).y;
+  const scale = height > 0 ? CHARACTER_HEIGHT_M / height : 1;
+  scaleCache.set(url, scale);
+  return scale;
+}
 const MOVES = '/models/moves.glb';
 
 export type Who = keyof typeof MODELS;
@@ -38,13 +57,13 @@ const RUN_CLIP_SPEED = 3.6;
 const RUN_BLEND: [number, number] = [1.8, 3];
 
 type Clips = Record<'idle' | 'walk' | 'run' | 'stand', THREE.AnimationClip>;
-const clipCache = new Map<Who, Clips>();
+const clipCache = new Map<string, Clips>();
 
-function useClips(who: Who): Clips {
-  const model = useGLTF(MODELS[who]);
+function useClips(url: string): Clips {
+  const model = useGLTF(url);
   const moves = useGLTF(MOVES);
   return useMemo(() => {
-    const cached = clipCache.get(who);
+    const cached = clipCache.get(url);
     if (cached) return cached;
     const find = (clips: THREE.AnimationClip[], name: string) => clips.find((clip) => clip.name === name);
     const source = { root: moves.scene, reference: find(moves.animations, 'TPose')! };
@@ -56,13 +75,15 @@ function useClips(who: Who): Clips {
       // Standing straight and square: the base of the dealer's pose.
       stand: retargetClip(source, target, find(moves.animations, 'TPose')!),
     };
-    clipCache.set(who, clips);
+    clipCache.set(url, clips);
     return clips;
-  }, [who, model, moves]);
+  }, [url, model, moves]);
 }
 
 interface PersonProps {
   who: Who;
+  /** For the player: the model of the character they picked (lib/characters.ts); Michelle when left out. */
+  modelUrl?: string;
   /** Live speed, read every frame; leave out for someone who stands still. */
   motion?: MutableRefObject<Motion>;
   /** Puts idle people out of step with each other. */
@@ -236,9 +257,11 @@ export default function Person(props: PersonProps) {
   );
 }
 
-function Body({ who, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z: 0.36 }, seat, toss }: PersonProps) {
-  const { scene } = useGLTF(MODELS[who]);
-  const clips = useClips(who);
+function Body({ who, modelUrl, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z: 0.36 }, seat, toss }: PersonProps) {
+  const url = who === 'player' && modelUrl ? modelUrl : MODELS[who];
+  const { scene } = useGLTF(url);
+  const clips = useClips(url);
+  const scale = useMemo(() => modelScale(url, scene), [url, scene]);
 
   const body = useMemo(() => {
     const copy = clone(scene);
@@ -352,7 +375,7 @@ function Body({ who, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z:
         if (!upper || !fore || !hand) continue;
         const slide = Math.max(0, Math.sin(t * 0.5 + mirror * 1.7)) ** 3 * 0.06;
         const target = new THREE.Vector3(mirror * (DEALER_HANDS_APART + slide * 0.5), hands.y + 0.03, hands.z + slide)
-          .divideScalar(SCALE[who])
+          .divideScalar(scale)
           .applyMatrix4(body.matrixWorld);
         reach(upper, fore, hand, target, DEALER_ELBOW.clone().setX(DEALER_ELBOW.x * mirror).applyQuaternion(turn));
         if (middle) {
@@ -421,7 +444,7 @@ function Body({ who, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z:
         const before = moved.map((bone) => bone.quaternion.clone());
         body.updateMatrixWorld(true);
         const facing = body.getWorldQuaternion(new THREE.Quaternion());
-        const point = (v: THREE.Vector3) => v.clone().divideScalar(SCALE[who]).applyMatrix4(body.matrixWorld);
+        const point = (v: THREE.Vector3) => v.clone().divideScalar(scale).applyMatrix4(body.matrixWorld);
         const pole = (tossing.elbow ?? THROW_ELBOW).clone().applyQuaternion(facing).normalize();
         const grip = tossing.grip;
         // Once the arm's blended in: where the glass sits in the hand it got.
@@ -485,7 +508,6 @@ function Body({ who, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z:
       if (rotation) bone.quaternion.copy(rotation);
       if (position) bone.position.copy(position);
     }
-    const scale = SCALE[who];
     body.updateMatrixWorld(true);
     const facing = body.getWorldQuaternion(new THREE.Quaternion());
     const way = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(facing).normalize();
@@ -524,7 +546,7 @@ function Body({ who, motion, idleOffset = 0, pose = 'idle', hands = { y: 0.9, z:
     }
   }
 
-  return <primitive object={body} scale={SCALE[who]} />;
+  return <primitive object={body} scale={scale} />;
 }
 
 useGLTF.preload(MODELS.player);

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "realtime": "tsx server/pokerRealtimeServer.ts",
     "test:security": "vitest run --config vitest.security.config.ts",
+    "characters:add": "tsx scripts/addCharacters.ts",
     "test:shuffle": "tsx scripts/shuffleUniformity.ts",
     "test:latency": "tsx scripts/pokerSyncLatency.ts",
     "test:home-load": "tsx scripts/homePageLoad.ts",

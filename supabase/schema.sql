@@ -51,6 +51,7 @@ DROP TABLE IF EXISTS daily_login_box_claims    CASCADE;
 DROP TABLE IF EXISTS blind_box_purchases       CASCADE;
 DROP TABLE IF EXISTS blind_box_rewards         CASCADE;
 DROP TABLE IF EXISTS blind_boxes               CASCADE;
+DROP TABLE IF EXISTS player_characters         CASCADE;
 DROP TABLE IF EXISTS player_equipped_cosmetics CASCADE;
 DROP TABLE IF EXISTS player_cosmetics          CASCADE;
 DROP TABLE IF EXISTS cosmetics                 CASCADE;
@@ -448,6 +449,23 @@ CREATE TABLE player_cosmetics (
 );
 -- Only the server reads or writes it (row level security on, no policies).
 ALTER TABLE player_cosmetics ENABLE ROW LEVEL SECURITY;
+
+-- Table: player_characters
+-- Reviewed by: JN (Jeremiah Nicols)
+-- Purpose: Stores which person each player walks the 3D casino floor as (lib/characters.ts). No row means Michelle.
+CREATE TABLE player_characters (
+    player_id     INTEGER      PRIMARY KEY
+                  REFERENCES players(player_id) ON DELETE CASCADE,
+    character_id  VARCHAR(30)  NOT NULL,
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_player_characters_character_id
+        CHECK (character_id IN ('michelle', 'remy', 'amy', 'kaya', 'megan', 'jody', 'shannon', 'claire',
+                                'josh', 'ty', 'liam', 'malcolm', 'leonard', 'brian', 'timmy', 'aj'))
+);
+
+ALTER TABLE player_characters ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON player_characters FROM anon, authenticated;
 
 -- Table: player_equipped_cosmetics
 -- Reviewed by: JO (James Ortiz)

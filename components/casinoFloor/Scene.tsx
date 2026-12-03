@@ -138,6 +138,8 @@ interface Props {
   entering?: boolean;
   /** A guest: they stay in the lobby (they can't go into the casino until they've checked in). */
   guest?: boolean;
+  /** The model of the character the player walks as (lib/characters.ts); Michelle when left out. */
+  playerModelUrl?: string;
   /** The walk in is over (or was skipped). */
   onEntered?: () => void;
   /** Logged in, so the casino's doors can be left through, logging out (SRS-105.5). */
@@ -673,6 +675,7 @@ function walkOutCamera(out: WalkOut, here: THREE.Vector2, follow: Camera) {
 }
 
 function Player({
+  modelUrl,
   start,
   startHeading,
   onSpot,
@@ -706,6 +709,8 @@ function Player({
   onDrinkDone,
   drunk,
 }: {
+  /** The model of the character they walk as; Michelle when left out. */
+  modelUrl?: string;
   /** Where the player starts, in tiles (the middle of the start tile, if not given), and the way they face (into the room). */
   start?: Point;
   startHeading?: number;
@@ -1534,7 +1539,7 @@ function Player({
 
   return (
     <group ref={body}>
-      <Person who="player" motion={motion} seat={seat} toss={tossPose} />
+      <Person who="player" modelUrl={modelUrl} motion={motion} seat={seat} toss={tossPose} />
     </group>
   );
 }
@@ -1879,6 +1884,7 @@ function Floor({
   leaveAtOnce,
   onLeft,
   guest = false,
+  playerModelUrl,
   spot,
   onSpot,
   onNearKiosk,
@@ -2179,6 +2185,7 @@ function Floor({
       </group>
 
       <Player
+        modelUrl={playerModelUrl}
         start={spot ? { x: spot.x, y: spot.y } : inLobby ? LOBBY_MIDDLE : undefined}
         startHeading={spot?.heading}
         onSpot={onSpot}

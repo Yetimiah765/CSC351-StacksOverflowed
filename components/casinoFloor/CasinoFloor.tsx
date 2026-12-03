@@ -30,6 +30,7 @@ import { logOut, takeWalkOut } from '../../lib/logOut';
 import { WISH_COIN_KEY, parseCoinSpot, serializeCoinSpot, wishDay } from '../../lib/wishingFountain';
 import { playHref, useSignedIn } from '../useSignedIn';
 import CheckInTablet from './CheckInTablet';
+import { usePlayerModelUrl } from './usePlayerCharacter';
 import type { DoorsSide, WalkInput } from './Scene';
 import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
@@ -293,6 +294,8 @@ export default function CasinoFloor() {
   const [signedInHere, setSignedInHere] = useState<boolean | null>(null);
   const member = signedInHere ?? sessionOk === true;
   const guest = signedInHere === null ? sessionOk === false : !signedInHere;
+  // Who they walk the floor as: the character picked on their profile.
+  const playerModelUrl = usePlayerModelUrl(member);
   // Leaving through the casino's doors (SRS-105.5): the session ends at once
   // (and the nav bar shows a guest once it has), while the scene walks the
   // player out into the lobby ('walk'), or puts them straight there when the
@@ -825,6 +828,7 @@ export default function CasinoFloor() {
                 leaveAtOnce={leaving === 'now'}
                 onLeft={() => left.current()}
                 guest={guest && !outAfterProfile}
+                playerModelUrl={playerModelUrl}
                 spot={spot}
                 onSpot={rememberSpot}
                 onNearKiosk={(kiosk) => {

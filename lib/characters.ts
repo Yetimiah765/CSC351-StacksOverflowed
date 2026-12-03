@@ -3,7 +3,7 @@
 // floor and the database's CHECK constraint (a test keeps the two lists equal).
 //
 // Every character is a Mixamo character (https://www.mixamo.com) from its
-// "casual and everyday" set. They share Mixamo's skeleton, so the floor's
+// casual and everyday set. They share Mixamo's skeleton, so the floor's
 // idle/walk/run clips (retarget.ts) fit all of them. Michelle ships with the
 // site (public/models/player.glb). The others are added by downloading each
 // one from Mixamo as FBX and running `npm run characters:add` (see
@@ -27,21 +27,19 @@ const mixamo = (id: string, name: string): Character => ({ id, name, modelUrl: `
 
 export const CHARACTERS: readonly Character[] = [
   { id: DEFAULT_CHARACTER_ID, name: 'Michelle', modelUrl: '/models/player.glb' },
-  mixamo('remy', 'Remy'),
-  mixamo('amy', 'Amy'),
-  mixamo('kaya', 'Kaya'),
-  mixamo('megan', 'Megan'),
-  mixamo('jody', 'Jody'),
-  mixamo('shannon', 'Shannon'),
-  mixamo('claire', 'Claire'),
+  mixamo('adam', 'Adam'),
+  mixamo('bryce', 'Bryce'),
+  mixamo('david', 'David'),
+  mixamo('james', 'James'),
+  mixamo('joe', 'Joe'),
   mixamo('josh', 'Josh'),
-  mixamo('ty', 'Ty'),
-  mixamo('liam', 'Liam'),
-  mixamo('malcolm', 'Malcolm'),
   mixamo('leonard', 'Leonard'),
-  mixamo('brian', 'Brian'),
-  mixamo('timmy', 'Timmy'),
-  mixamo('aj', 'Aj'),
+  mixamo('louise', 'Louise'),
+  mixamo('martha', 'Martha'),
+  mixamo('megan', 'Megan'),
+  mixamo('remy', 'Remy'),
+  mixamo('sophie', 'Sophie'),
+  mixamo('suzie', 'Suzie'),
 ];
 
 export function isCharacterId(value: unknown): value is string {

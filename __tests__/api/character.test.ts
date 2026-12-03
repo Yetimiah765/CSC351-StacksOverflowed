@@ -94,12 +94,12 @@ describe('POST /api/profile/character', () => {
   });
 
   it("saves the pick as the player's own row", async () => {
-    const response = await POST(req('POST', { characterId: 'kaya' }));
+    const response = await POST(req('POST', { characterId: 'sophie' }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ characterId: 'kaya' });
+    expect(await response.json()).toEqual({ characterId: 'sophie' });
     expect(tables.player_characters.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ player_id: 7, character_id: 'kaya' }),
+      expect.objectContaining({ player_id: 7, character_id: 'sophie' }),
       { onConflict: 'player_id' }
     );
   });
@@ -118,7 +118,7 @@ describe('POST /api/profile/character', () => {
   it('is a 500 when the save fails', async () => {
     tables.player_characters.defaultResult = { data: null, error: { message: 'boom' } };
 
-    expect((await POST(req('POST', { characterId: 'amy' }))).status).toBe(500);
+    expect((await POST(req('POST', { characterId: 'adam' }))).status).toBe(500);
   });
 });
 
@@ -128,7 +128,7 @@ describe('character list', () => {
     expect(ids[0]).toBe('michelle');
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(
-      expect.arrayContaining(['remy', 'amy', 'kaya', 'megan', 'jody', 'shannon', 'claire', 'josh', 'ty', 'liam', 'malcolm', 'leonard', 'brian', 'timmy', 'aj'])
+      expect.arrayContaining(['adam', 'bryce', 'david', 'james', 'joe', 'josh', 'leonard', 'louise', 'martha', 'megan', 'remy', 'sophie', 'suzie'])
     );
     expect(isCharacterId('remy')).toBe(true);
     expect(isCharacterId('Remy')).toBe(false);

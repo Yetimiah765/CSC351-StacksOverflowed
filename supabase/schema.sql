@@ -460,8 +460,7 @@ CREATE TABLE player_characters (
     updated_at    TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT chk_player_characters_character_id
-        CHECK (character_id IN ('michelle', 'remy', 'amy', 'kaya', 'megan', 'jody', 'shannon', 'claire',
-                                'josh', 'ty', 'liam', 'malcolm', 'leonard', 'brian', 'timmy', 'aj'))
+        CHECK (character_id IN ('michelle', 'adam', 'bryce', 'david', 'james', 'joe', 'josh', 'leonard', 'louise', 'martha', 'megan', 'remy', 'sophie', 'suzie'))
 );
 
 ALTER TABLE player_characters ENABLE ROW LEVEL SECURITY;

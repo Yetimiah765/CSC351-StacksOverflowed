@@ -23,8 +23,7 @@ CREATE TABLE IF NOT EXISTS player_characters (
 -- Re-created each run, so adding a character only means adding it here.
 ALTER TABLE player_characters DROP CONSTRAINT IF EXISTS chk_player_characters_character_id;
 ALTER TABLE player_characters ADD CONSTRAINT chk_player_characters_character_id
-    CHECK (character_id IN ('michelle', 'remy', 'amy', 'kaya', 'megan', 'jody', 'shannon', 'claire',
-                            'josh', 'ty', 'liam', 'malcolm', 'leonard', 'brian', 'timmy', 'aj'));
+    CHECK (character_id IN ('michelle', 'adam', 'bryce', 'david', 'james', 'joe', 'josh', 'leonard', 'louise', 'martha', 'megan', 'remy', 'sophie', 'suzie'));
 
 -- Only the server (service role, which bypasses RLS) reads or writes it; the
 -- API routes check whose row it is. The browser roles get nothing.

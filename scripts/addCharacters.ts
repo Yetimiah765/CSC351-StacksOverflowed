@@ -8,6 +8,7 @@
 //    since they bundle large binaries nobody else needs):
 //      npm install --no-save fbx2gltf @gltf-transform/cli
 // 3. npm run characters:add
+// 4. npm run characters:portraits (their pictures for the profile's picker)
 //
 // Each FBX becomes public/models/characters/<id>.glb: converted to glTF
 // binary, its textures resized to at most 1024 px and turned into WebP, its

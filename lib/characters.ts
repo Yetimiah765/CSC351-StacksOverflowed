@@ -19,14 +19,17 @@ export interface Character {
   name: string;
   /** Where its model is served from. */
   modelUrl: string;
+  /** Its head-and-shoulders picture for the profile's picker (scripts/characterPortraits.ts). */
+  portraitUrl: string;
 }
 
 export const DEFAULT_CHARACTER_ID = 'michelle';
 
-const mixamo = (id: string, name: string): Character => ({ id, name, modelUrl: `/models/characters/${id}.glb` });
+const portrait = (id: string) => `/models/characters/portraits/${id}.webp`;
+const mixamo = (id: string, name: string): Character => ({ id, name, modelUrl: `/models/characters/${id}.glb`, portraitUrl: portrait(id) });
 
 export const CHARACTERS: readonly Character[] = [
-  { id: DEFAULT_CHARACTER_ID, name: 'Michelle', modelUrl: '/models/player.glb' },
+  { id: DEFAULT_CHARACTER_ID, name: 'Michelle', modelUrl: '/models/player.glb', portraitUrl: portrait(DEFAULT_CHARACTER_ID) },
   mixamo('adam', 'Adam'),
   mixamo('bryce', 'Bryce'),
   mixamo('david', 'David'),

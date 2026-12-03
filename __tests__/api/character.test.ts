@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -142,6 +142,16 @@ describe('character list', () => {
       const inSql = [...(check as RegExpMatchArray)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
       expect(inSql, file).toEqual(CHARACTERS.map((character) => character.id));
     }
+  });
+
+  it('has a model and a portrait on disk for Michelle and every installed character', () => {
+    const publicDir = join(process.cwd(), 'public');
+    const installed: string[] = JSON.parse(readFileSync(join(publicDir, 'models/characters/installed.json'), 'utf8'));
+    for (const character of CHARACTERS.filter((c) => c.id === DEFAULT_CHARACTER_ID || installed.includes(c.id))) {
+      expect(existsSync(join(publicDir, character.modelUrl)), character.modelUrl).toBe(true);
+      expect(existsSync(join(publicDir, character.portraitUrl)), character.portraitUrl).toBe(true);
+    }
+    expect(installed.every((id) => isCharacterId(id))).toBe(true);
   });
 
   it("draws the player's pick only once its model has been added, otherwise Michelle", () => {

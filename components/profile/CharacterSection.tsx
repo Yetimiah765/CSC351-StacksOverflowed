@@ -103,7 +103,7 @@ export default function CharacterSection() {
             const isCurrent = current === character.id;
             const isPicked = selected?.id === character.id;
             return (
-              <li key={character.id} className="w-20">
+              <li key={character.id} className="w-24">
                 <button
                   type="button"
                   disabled={!available || saving}
@@ -113,7 +113,7 @@ export default function CharacterSection() {
                   }}
                   aria-pressed={isCurrent || isPicked}
                   aria-label={`${character.name}${isCurrent ? ' (current)' : available ? '' : ' (not added yet)'}`}
-                  className={`flex h-20 w-20 items-center justify-center rounded-xl border-2 bg-slate-950 transition ${
+                  className={`flex h-24 w-24 items-center justify-center overflow-hidden rounded-xl border-2 bg-slate-950 transition ${
                     isCurrent
                       ? 'border-emerald-400'
                       : isPicked
@@ -123,7 +123,7 @@ export default function CharacterSection() {
                           : 'cursor-not-allowed border-slate-800 opacity-40'
                   }`}
                 >
-                  <Figure name={character.name} />
+                  <Portrait character={character} />
                 </button>
                 <p className="mt-1 truncate text-center text-xs text-slate-300">{character.name}</p>
                 {isCurrent ? <p className="text-center text-[11px] font-semibold text-emerald-300">Current</p> : null}
@@ -137,8 +137,25 @@ export default function CharacterSection() {
   );
 }
 
-// A plain standing figure with the character's initial, since the characters
-// come without portrait images.
+// The character's head-and-shoulders picture (scripts/characterPortraits.ts),
+// or a plain figure with their initial if it hasn't been rendered yet.
+function Portrait({ character }: { character: Character }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <Figure name={character.name} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a small static picture; next/image adds nothing here
+    <img
+      src={character.portraitUrl}
+      alt=""
+      width={96}
+      height={96}
+      loading="lazy"
+      onError={() => setMissing(true)}
+      className="h-full w-full object-cover"
+    />
+  );
+}
+
 function Figure({ name }: { name: string }) {
   return (
     <svg viewBox="0 0 40 48" className="h-14 w-12" aria-hidden="true">

@@ -1,31 +1,20 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
-import { getPlayerIdForToken } from '../../../../lib/auth';
+import { requirePlayerId } from '../../../../lib/auth';
 import { photoToAvatarDataUrl, PROFILE_PHOTO_SIZE } from '../../../../lib/playerDisplay';
 import { MAX_PHOTO_BYTES } from '../../../../lib/profilePhoto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serverError } from '../../../../lib/serverError';
 
-function getToken(request: Request): string | null {
-  const auth = request.headers.get('Authorization');
-  return auth?.startsWith('Bearer ') ? auth.slice(7) : null;
-}
-
 async function requirePlayer(
   request: Request
 ): Promise<{ supabase: SupabaseClient; playerId: number; errorResponse: null } | { errorResponse: Response }> {
-  const token = getToken(request);
-  if (!token) return { errorResponse: Response.json({ error: 'Unauthorized' }, { status: 401 }) };
-
   const supabase = getSupabaseClient();
   if (!supabase) {
     return { errorResponse: Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 }) };
   }
 
-  const playerId = await getPlayerIdForToken(supabase, token);
-  if (playerId === null) {
-    return { errorResponse: Response.json({ error: 'Invalid or expired session.' }, { status: 401 }) };
-  }
-
+  const { playerId, errorResponse } = await requirePlayerId(request, supabase);
+  if (errorResponse) return { errorResponse };
   return { supabase, playerId, errorResponse: null };
 }
 

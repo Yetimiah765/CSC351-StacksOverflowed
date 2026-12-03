@@ -1,32 +1,24 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
 import {
-  getPlayerIdForToken,
   hashPassword,
   isValidPassword,
   PASSWORD_RULES_MESSAGE,
+  requirePlayerId,
   verifyPassword,
 } from '../../../../lib/auth';
 import { serverError } from '../../../../lib/serverError';
 
 const PASSWORD_FAILED = 'Could not change your password. Please try again.';
 
-function getToken(request: Request): string | null {
-  const auth = request.headers.get('Authorization');
-  return auth?.startsWith('Bearer ') ? auth.slice(7) : null;
-}
-
 // Change Password (UR-113), the only way a password changes (SRS-112.2).
 // The new password is typed twice, since there is no password reset to
 // recover from a typo.
 export async function POST(request: Request) {
-  const token = getToken(request);
-  if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-
   const supabase = getSupabaseClient();
   if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
 
-  const playerId = await getPlayerIdForToken(supabase, token);
-  if (playerId === null) return Response.json({ error: 'Invalid or expired session.' }, { status: 401 });
+  const { playerId, errorResponse } = await requirePlayerId(request, supabase);
+  if (errorResponse) return errorResponse;
 
   let body: { currentPassword?: unknown; newPassword?: unknown; confirmPassword?: unknown };
   try {

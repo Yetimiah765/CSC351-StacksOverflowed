@@ -1026,6 +1026,29 @@ describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', 
     expect(tables.players.update).toHaveBeenCalledWith({ balance: 972 });
   });
 
+  it('refuses with an error, taking nothing, when the balance is below the fee (SRS-1001.2)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(4);
+
+    const response = await ask();
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('You need 5 coins for a suggestion.');
+    expect(tables.players.update).not.toHaveBeenCalled();
+  });
+
+  it('takes the whole balance when it exactly covers the fee (SRS-1001.2)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(5);
+
+    const response = await ask();
+
+    expect(response.status).toBe(200);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 0 });
+  });
+
   it('suggests Double only when the coins left after the fee cover another bet', async () => {
     signedIn();
     handInPlay(['5s', '6h'], ['9d', '6c'], ['5c']);

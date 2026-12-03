@@ -9,7 +9,8 @@ import { changeBalance, finishBusy, getHand, startBusy } from '../hands';
 // coins (SRS-1001.1, suggestionFee()), then returns the basic-strategy move
 // for the hand being played (lib/blackjackAdvice.ts): Double and Split are
 // only suggested when the rules allow them and the balance left after the
-// fee covers another bet. Nothing about the round changes.
+// fee covers another bet. Nothing about the round changes. A balance below
+// the fee is refused with an error and nothing is taken (SRS-1001.2).
 // Returns { suggestion: { move, label }, fee, balance, handId }.
 // The fee is not part of the round, so it isn't in the hand history or the
 // profile's money won and lost.
@@ -52,9 +53,16 @@ export async function POST(request: Request) {
     }
 
     // SRS-1001.1: the fee comes out of the balance as the suggestion is made.
+    // SRS-1001.2: below the fee, the request is refused and nothing is taken.
     const fee = suggestionFee(handStake(stored.bet, hand));
     const taken = await changeBalance(supabase, playerId!, -fee);
-    if (!taken.ok) return Response.json({ error: taken.error }, { status: taken.status });
+    if (!taken.ok) {
+      const error =
+        taken.status === 409 && taken.error === 'That bet is more than your balance.'
+          ? `You need ${fee.toLocaleString()} coins for a suggestion.`
+          : taken.error;
+      return Response.json({ error }, { status: taken.status });
+    }
 
     // Double and Split cost another original bet, from what's left.
     const affordsAnother = taken.balance >= stored.bet;

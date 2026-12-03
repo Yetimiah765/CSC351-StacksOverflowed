@@ -542,6 +542,12 @@ export default function BlackjackPage() {
     if (!hand || hand.finished || busy || fee === null) return;
     setError(null);
     setNotice(null);
+    // SRS-1001.2: refused, with an error, when the balance is below the fee.
+    // The server checks too, against the balance it holds.
+    if (available < fee) {
+      setError(`You need ${fee.toLocaleString()} coins for a suggestion.`);
+      return;
+    }
     setBusy(true);
     try {
       const { res, data } = await post("/api/blackjack/suggest", { handId: hand.handId });

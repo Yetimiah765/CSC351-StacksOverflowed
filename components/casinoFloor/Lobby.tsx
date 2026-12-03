@@ -725,7 +725,8 @@ export default function Lobby({
         {/* The marble floor, the red carpet down the middle, door to door, and the inlay halfway. */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[doorX, 0.002, mid]} receiveShadow>
           <planeGeometry args={[HALF_W * 2, depth]} />
-          <meshPhysicalMaterial map={marble} bumpMap={marble} bumpScale={0.5} roughness={0.25} clearcoat={0.8} clearcoatRoughness={0.15} />
+          {/* No reflection of the lobby's picture on the big flat floor (SRS-107.14): from one spot it knows only directions, so things would show up in the wrong place. */}
+          <meshPhysicalMaterial map={marble} bumpMap={marble} bumpScale={0.5} roughness={0.25} clearcoat={0.8} clearcoatRoughness={0.15} envMapIntensity={0} />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[doorX, 0.005, mid + 1.2]} receiveShadow>
           <planeGeometry args={[2.3, depth + 2.4]} />

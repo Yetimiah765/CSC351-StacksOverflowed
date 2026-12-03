@@ -53,6 +53,7 @@ import {
   type TakenSeat,
 } from '../../lib/casinoFloor';
 import { wishDay } from '../../lib/wishingFountain';
+import { FrameRateWatch, PIXEL_RATIO, QUALITY_KEY, rememberLow, startingQuality, type GraphicsQuality } from '../../lib/graphicsQuality';
 import {
   Bar,
   BlackjackTable,
@@ -2232,6 +2233,24 @@ function Floor({
 }
 
 /** Compiles every shader before the first frame is drawn (see compile.ts). */
+/** The quality this browser starts at (SRS-107.13): high, unless it stepped down to low lately. */
+function readQuality(): GraphicsQuality {
+  try {
+    return startingQuality(localStorage.getItem(QUALITY_KEY), Date.now());
+  } catch {
+    return 'high';
+  }
+}
+
+/** Watches the frame rate at high quality, and calls `onSlow` once if it stays too low (SRS-107.13). */
+function QualityWatch({ onSlow }: { onSlow: () => void }) {
+  const watch = useMemo(() => new FrameRateWatch(), []);
+  useFrame((_, delta) => {
+    if (watch.frame(delta)) onSlow();
+  });
+  return null;
+}
+
 function Warmup({ onReady }: { onReady: () => void }) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
@@ -2249,12 +2268,25 @@ function Warmup({ onReady }: { onReady: () => void }) {
 export default function Scene({ paused, ...props }: Props) {
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
+  // SRS-107.13: high, with the richer lighting, unless the device can't keep
+  // up; then low from that moment (without reloading or rebuilding shaders)
+  // and on this browser's later visits.
+  const [quality, setQuality] = useState<GraphicsQuality>(readQuality);
+  const stepDown = useCallback(() => {
+    setQuality('low');
+    try {
+      localStorage.setItem(QUALITY_KEY, rememberLow(Date.now()));
+    } catch {
+      // Not remembered: the next visit starts at high and watches again.
+    }
+  }, []);
   return (
     <>
       <Canvas
         frameloop={paused || !ready ? 'never' : 'always'}
         shadows
-        dpr={[1, 1.75]}
+        dpr={PIXEL_RATIO[quality]}
+        data-graphics={quality}
         camera={{ fov: 52, near: 0.1, far: 80, position: [0, 3, 8] }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
       >
@@ -2262,6 +2294,7 @@ export default function Scene({ paused, ...props }: Props) {
         <fog attach="fog" args={['#04060b', 12, 32]} />
         <Floor {...props} />
         <Warmup onReady={onReady} />
+        {ready && quality === 'high' ? <QualityWatch onSlow={stepDown} /> : null}
       </Canvas>
       {ready ? null : (
         <div className="absolute inset-0 flex items-center justify-center bg-[#04060b] text-sm uppercase tracking-[0.3em] text-slate-400">

@@ -1098,6 +1098,41 @@ describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', 
     finishBusy(1);
   });
 
+  it('leaves the round as it was, so any legal move can follow (SRS-1004.1)', async () => {
+    signedIn();
+    handInPlay(['5s', '6h'], ['9d', '6c'], ['Ts', '2c']);
+    hasBalance(1000);
+    const before = JSON.stringify(stored());
+
+    const advice = (await (await ask()).json()).suggestion;
+    expect(advice.move).toBe('double');
+    expect(JSON.stringify(stored())).toBe(before);
+
+    // The player ignores the advice and stands instead.
+    signedIn();
+    hasBalance(995);
+    const response = await act(req('/action', { handId: 4, move: 'stand', step: 0 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    // Played as a Stand: no Double, and the dealer draws the 10 and busts.
+    expect(body.hand.hands[0]).toMatchObject({ cards: ['5s', '6h'], doubled: false, result: 'Win' });
+    expect(body.hand.dealerCards).toEqual(['9d', '6c', 'Ts']);
+  });
+
+  it.each(['hit', 'stand', 'double'])('lets the player %s after any suggestion (SRS-1004.1)', async (move) => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s', '9d', '2c']);
+    hasBalance(1000);
+    expect((await (await ask()).json()).suggestion.move).toBe('hit');
+
+    signedIn();
+    hasBalance(995);
+    hasBalance(945);
+
+    expect((await act(req('/action', { handId: 4, move, step: 0 }))).status).toBe(200);
+  });
+
   it('rejects a bad body and a missing session', async () => {
     signedIn();
     expect((await ask({ handId: 'x' })).status).toBe(400);

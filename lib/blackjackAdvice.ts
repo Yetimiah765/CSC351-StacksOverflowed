@@ -8,10 +8,13 @@
 // Basic strategy is the move with the best expected result for each player
 // hand against each dealer up card, so the advice is the same every time for
 // the same cards, and every suggestion comes with a short reason (SRS-1003.1).
+// It's only advice: nothing here, or in the routes, limits which legal moves
+// the player can make (SRS-1004.1).
 //
 // Traceability (docs/requirements/SRS):
 //   SRS-1001.1  The fee is 10% of the active hand's bet (suggestionFee())
 //   SRS-1003.1  Every suggestion has a reason
+//   SRS-1004.1  Advice only: it never changes which moves are legal
 
 import { cardPoints, handTotal, type BlackjackMove, type Card } from './blackjack';
 

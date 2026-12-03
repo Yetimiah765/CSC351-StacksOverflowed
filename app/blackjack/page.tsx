@@ -664,7 +664,10 @@ export default function BlackjackPage() {
                   {/* SRS-1003.1: the move and, alongside it, why. */}
                   <p className="mt-1 text-2xl font-bold text-emerald-300">{shownSuggestion.label}</p>
                   <p className="mt-1 text-sm text-slate-300">{shownSuggestion.reason}</p>
-                  <p className="mt-2 text-xs text-slate-500">Paid {shownSuggestion.fee.toLocaleString()} coins.</p>
+                  {/* SRS-1004.1: only advice, so every legal move stays available. */}
+                  <p className="mt-2 text-xs text-slate-500">
+                    Paid {shownSuggestion.fee.toLocaleString()} coins. It&apos;s only advice: you can make any move.
+                  </p>
                 </>
               ) : (
                 <>

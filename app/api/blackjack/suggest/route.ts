@@ -14,7 +14,9 @@ import { changeBalance, finishBusy, getHand, startBusy } from '../hands';
 // for the hand being played with a short reason for it (SRS-1003.1,
 // lib/blackjackAdvice.ts): Double and Split are
 // only suggested when the rules allow them and the balance left after the
-// fee covers another bet. Nothing about the round changes. A balance below
+// fee covers another bet. Nothing about the round changes, and the action
+// route never looks at a suggestion, so the player can still make any legal
+// move, whatever was suggested (SRS-1004.1). A balance below
 // the fee is refused with an error and nothing is taken (SRS-1001.2).
 // Returns { suggestion: { move, label, reason }, fee, balance, handId, step }.
 // The fee is not part of the round, so it isn't in the hand history or the

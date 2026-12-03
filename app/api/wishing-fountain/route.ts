@@ -1,30 +1,11 @@
 import { randomInt } from 'crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../../../lib/supabase';
-import { getPlayerIdForToken } from '../../../lib/auth';
+import { requirePlayerId } from '../../../lib/auth';
 import { msUntil, nextWishAt, pickWishReward, wishDay } from '../../../lib/wishingFountain';
 import { serverError } from '../../../lib/serverError';
 
-function getToken(request: Request): string | null {
-  const auth = request.headers.get('Authorization');
-  return auth?.startsWith('Bearer ') ? auth.slice(7) : null;
-}
-
-// SRS-129.1: only logged-in players can make a wish.
-async function requirePlayerId(request: Request, supabase: SupabaseClient) {
-  const token = getToken(request);
-  if (!token) return { playerId: null, errorResponse: Response.json({ error: 'Unauthorized' }, { status: 401 }) };
-
-  const playerId = await getPlayerIdForToken(supabase, token);
-  if (playerId === null) {
-    return {
-      playerId: null,
-      errorResponse: Response.json({ error: 'Invalid or expired session.' }, { status: 401 }),
-    };
-  }
-
-  return { playerId, errorResponse: null };
-}
+// SRS-129.1: only logged-in players can make a wish; requirePlayerId()
+// (lib/auth.ts) gives anyone else a 401.
 
 // SRS-129.2: whether the player has made today's wish (midnight to midnight
 // Eastern time), and if so, how long until the next one. msRemaining is
@@ -41,7 +22,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase
     .from('fountain_wishes')
     .select('wish_id')
-    .eq('player_id', playerId!)
+    .eq('player_id', playerId)
     .eq('wish_day', wishDay(now))
     .maybeSingle();
 

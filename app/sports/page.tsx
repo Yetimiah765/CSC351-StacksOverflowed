@@ -25,8 +25,14 @@ import { BetPlacedStamp, type PlacedBet } from '../../components/sports/BetPlace
 import { HighlightReel } from '../../components/sports/HighlightReel';
 import { SportsLeaderboard } from '../../components/sports/SportsLeaderboard';
 import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
+import type { WagerSuggestion } from '../../lib/sports/suggest';
 
 type Selection = { event: SportsEvent; market: SportsMarket; option: SportsOption };
+// SRS-1005.1: the AI assistant's suggestion for one game, as the card shows it.
+type SuggestionState =
+  | { status: 'loading' }
+  | { status: 'done'; suggestion: WagerSuggestion }
+  | { status: 'error'; error: string };
 // SRS-219.1 / SRS-219.5: one outcome in a parlay, keyed by its option and its
 // game for the shared rules.
 type ParlayPick = Selection & { optionId: number; eventId: number };
@@ -125,15 +131,88 @@ function FilterSelect({
   );
 }
 
+// SRS-1005.1: the AI assistant's suggestion under a game, made only when the
+// player asks for that game. Adding it to the slip is the player's choice.
+function SuggestionPanel({
+  event,
+  state,
+  selectedOptionIds,
+  onAsk,
+  onSelect,
+}: {
+  event: SportsEvent;
+  state: SuggestionState | undefined;
+  selectedOptionIds: number[];
+  onAsk: () => void;
+  onSelect: (selection: Selection) => void;
+}) {
+  const suggestion = state?.status === 'done' ? state.suggestion : null;
+  const market = suggestion ? event.markets.find((m) => m.id === suggestion.marketId) : undefined;
+  const option = market?.options.find((o) => o.id === suggestion?.optionId);
+  const canAdd = market && option && canBet(event, market) && !selectedOptionIds.includes(option.id);
+
+  return (
+    <div className="mt-3 border-t border-slate-800 pt-3" aria-live="polite">
+      {suggestion ? (
+        <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300/80">AI suggestion</p>
+          <p className="mt-1 font-semibold text-slate-100">
+            {suggestion.pick}
+            <span className="ml-2 text-sm font-normal text-slate-400">
+              {suggestion.marketName} · {formatOdds(suggestion.decimalOdds)}
+            </span>
+          </p>
+          <p className="mt-1 text-sm text-slate-300">{suggestion.reason}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            {market && option ? (
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={() => onSelect({ event, market, option })}
+                className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {selectedOptionIds.includes(option.id) ? 'On your bet slip' : 'Add to bet slip'}
+              </button>
+            ) : null}
+            <span className="text-xs text-slate-500">Only a suggestion: whether to bet is up to you.</span>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onAsk}
+            disabled={state?.status === 'loading'}
+            className="rounded-lg border border-emerald-400/40 px-3 py-1.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-400/10 disabled:cursor-wait disabled:opacity-60"
+          >
+            {state?.status === 'loading' ? 'Thinking…' : '✨ Get AI suggestion'}
+          </button>
+          {state?.status === 'error' ? (
+            <span role="alert" className="text-sm text-red-400">
+              {state.error}
+            </span>
+          ) : (
+            <span className="text-xs text-slate-500">Free. Based on this game&apos;s current odds.</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EventCard({
   event,
   selectedOptionIds,
   onSelect,
+  suggestion,
+  onSuggest,
 }: {
   event: SportsEvent;
   // The single bet's pick, or every pick in the parlay (SRS-219.1).
   selectedOptionIds: number[];
   onSelect: (selection: Selection) => void;
+  suggestion: SuggestionState | undefined;
+  onSuggest: (event: SportsEvent) => void;
 }) {
   const hasDraw = event.markets.some((m) => m.options.some((o) => o.side === 'draw'));
   const rows = [
@@ -237,6 +316,16 @@ function EventCard({
           </tbody>
         </table>
       </div>
+
+      {event.markets.some((m) => canBet(event, m)) ? (
+        <SuggestionPanel
+          event={event}
+          state={suggestion}
+          selectedOptionIds={selectedOptionIds}
+          onAsk={() => onSuggest(event)}
+          onSelect={onSelect}
+        />
+      ) : null}
     </article>
   );
 }
@@ -1412,6 +1501,8 @@ export default function SportsBettingPage() {
   const [playerId, setPlayerId] = useState<number | null>(null);
   const [myBets, setMyBets] = useState<BetsData | null>(null);
   const [betsError, setBetsError] = useState('');
+  // SRS-1005.1: the AI assistant's suggestion for each game the player asked about.
+  const [suggestions, setSuggestions] = useState<Record<number, SuggestionState>>({});
 
   const loadEvents = useCallback(async () => {
     try {
@@ -1559,6 +1650,30 @@ export default function SportsBettingPage() {
     const change = toggleLeg(parlayLegs, toPick(next));
     setParlayLegs(change.legs);
     setSlipMessage(change.ok ? null : { kind: 'error', text: change.error });
+  }
+
+  // SRS-1005.1: a suggestion is made only when the player asks for that game.
+  async function askForSuggestion(event: SportsEvent) {
+    if (!token) {
+      setSuggestions((all) => ({ ...all, [event.id]: { status: 'error', error: 'Log in to get a suggestion.' } }));
+      return;
+    }
+    setSuggestions((all) => ({ ...all, [event.id]: { status: 'loading' } }));
+    let next: SuggestionState;
+    try {
+      const res = await fetch('/api/sports/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ eventId: event.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      next = res.ok
+        ? { status: 'done', suggestion: data.suggestion }
+        : { status: 'error', error: data.error ?? 'Could not get a suggestion. Please try again.' };
+    } catch {
+      next = { status: 'error', error: 'Could not reach the server. Please try again.' };
+    }
+    setSuggestions((all) => ({ ...all, [event.id]: next }));
   }
 
   function changeSlipMode(mode: SlipMode) {
@@ -1762,6 +1877,8 @@ export default function SportsBettingPage() {
                       event={event}
                       selectedOptionIds={selectedOptionIds}
                       onSelect={pickOutcome}
+                      suggestion={suggestions[event.id]}
+                      onSuggest={askForSuggestion}
                     />
                   ))}
                 </div>

@@ -17,6 +17,7 @@ import {
   winningPocketPosition,
   type CameraPose,
 } from '../../lib/roulette/wheel3d';
+import { LAYOUT_HEIGHT, LAYOUT_SPOTS, layoutToWorld } from '../../lib/roulette/layout3d';
 
 const TAU = Math.PI * 2;
 const wrap = (a: number) => ((a % TAU) + TAU) % TAU;
@@ -94,17 +95,38 @@ describe('the 3D wheel keeps the 2D wheel’s timing (SRS-302.7)', () => {
 });
 
 describe('the camera (SRS-302.9, SRS-303.4)', () => {
-  it('from the seat, shows the whole wheel in the top half, clear of the betting board laid over the bottom', () => {
+  // The page's top bar covers about the top 10% of the view and the controls
+  // strip about the bottom 22% (-1 to -0.55 on screen), so what the player
+  // needs must fall between them.
+  const clearOfOverlays = (p: THREE.Vector3) => Math.abs(p.x) < 0.98 && p.y < 0.8 && p.y > -0.55;
+
+  it('from the seat, shows the whole wheel clear of the bar and the controls strip', () => {
     const [x, y, z] = TABLE.wheel;
-    const centre = onScreen(SEAT_VIEW, [x, y, z]);
-    expect(centre.y).toBeGreaterThan(0);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU;
-      const rim = onScreen(SEAT_VIEW, [x + Math.cos(a) * 0.6, y + 0.1, z + Math.sin(a) * 0.6]);
-      expect(Math.abs(rim.x)).toBeLessThan(1);
-      expect(rim.y).toBeLessThan(1);
-      expect(rim.y).toBeGreaterThan(-0.2);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      expect(clearOfOverlays(onScreen(SEAT_VIEW, [x + Math.cos(a) * 0.62, y + 0.1, z + Math.sin(a) * 0.62]))).toBe(true);
     }
+  });
+
+  it('from the seat, shows every betting spot on the felt, so each can be clicked', () => {
+    for (const spot of LAYOUT_SPOTS) {
+      for (const [px, py] of [
+        [spot.x, spot.y],
+        [spot.x + spot.w, spot.y + spot.h],
+      ]) {
+        const [wx, wz] = layoutToWorld(px, py);
+        expect(clearOfOverlays(onScreen(SEAT_VIEW, [wx, LAYOUT_HEIGHT, wz]))).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the wheel off the printed layout', () => {
+    const [wx] = TABLE.wheel;
+    const [layoutLeft] = layoutToWorld(Math.min(...LAYOUT_SPOTS.map((s) => s.x)), 0);
+    expect(wx + 0.62).toBeLessThan(layoutLeft);
+    const [layoutRight] = layoutToWorld(Math.max(...LAYOUT_SPOTS.map((s) => s.x + s.w)), 0);
+    expect(layoutRight).toBeLessThan(TABLE.width / 2);
+    expect(wx - 0.62).toBeGreaterThan(-TABLE.width / 2);
   });
 
   it('closes in on the winning pocket, above it, with the pocket in the top half of the view', () => {

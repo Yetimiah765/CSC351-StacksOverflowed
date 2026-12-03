@@ -1010,6 +1010,10 @@ describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', 
     expect(tables.players.update).toHaveBeenCalledWith({ balance: 945 });
     expect(body).toMatchObject({ fee: 5, balance: 945, handId: 4 });
     expect(body.suggestion).toMatchObject({ move: 'hit', label: 'Hit' });
+    // SRS-1003.1: with the reason for it.
+    expect(body.suggestion.reason).toBe(
+      "Hard 16 against the dealer's 10: the dealer will likely reach 17 or more, so 16 usually loses. Hit."
+    );
     // The hidden cards stay hidden.
     expect(JSON.stringify(body)).not.toContain('6c');
     expect(JSON.stringify(body)).not.toContain('5s');

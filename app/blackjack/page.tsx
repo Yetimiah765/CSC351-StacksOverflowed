@@ -341,6 +341,7 @@ export default function BlackjackPage() {
     step: number;
     move: BlackjackMove;
     label: string;
+    reason: string;
     fee: number;
   } | null>(null);
 
@@ -660,7 +661,9 @@ export default function BlackjackPage() {
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Suggestion</p>
               {shownSuggestion ? (
                 <>
+                  {/* SRS-1003.1: the move and, alongside it, why. */}
                   <p className="mt-1 text-2xl font-bold text-emerald-300">{shownSuggestion.label}</p>
+                  <p className="mt-1 text-sm text-slate-300">{shownSuggestion.reason}</p>
                   <p className="mt-2 text-xs text-slate-500">Paid {shownSuggestion.fee.toLocaleString()} coins.</p>
                 </>
               ) : (

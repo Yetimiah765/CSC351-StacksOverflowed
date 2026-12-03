@@ -86,4 +86,23 @@ describe('suggestMove (basic strategy)', () => {
   it('never tells a hand of three or more cards to double or split', () => {
     expect(suggestMove(['2s', '3h', '6c'], '6d', none).move).toBe('hit');
   });
+
+  it('always gives a short reason that names the move (SRS-1003.1)', () => {
+    const ups = ['2d', '5d', '6d', '7d', '9d', 'Td', 'Ad'];
+    const hands = [
+      ['Ts', '6h'], ['Ts', '2h'], ['As', '7h'], ['As', '9h'], ['As', '2h'], ['8s', '8h'], ['As', 'Ah'],
+      ['9s', '9h'], ['5s', '6h'], ['4s', '5h'], ['2s', '3h'], ['Ts', 'Kh'], ['2s', '3h', '6c'],
+    ];
+    const words = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'split' };
+    for (const up of ups) {
+      for (const cards of hands) {
+        for (const options of [all, none]) {
+          const { move, reason } = suggestMove(cards, up, options);
+          expect(reason.length).toBeGreaterThan(20);
+          expect(reason.length).toBeLessThan(160);
+          expect(reason.toLowerCase()).toContain(words[move].toLowerCase());
+        }
+      }
+    }
+  });
 });

@@ -11,11 +11,12 @@ import { changeBalance, finishBusy, getHand, startBusy } from '../hands';
 // double click, another tab) or has no hand left to play is a 409, with
 // nothing taken. Takes the fee, 10% of the active hand's bet rounded up to whole
 // coins (SRS-1001.1, suggestionFee()), then returns the basic-strategy move
-// for the hand being played (lib/blackjackAdvice.ts): Double and Split are
+// for the hand being played with a short reason for it (SRS-1003.1,
+// lib/blackjackAdvice.ts): Double and Split are
 // only suggested when the rules allow them and the balance left after the
 // fee covers another bet. Nothing about the round changes. A balance below
 // the fee is refused with an error and nothing is taken (SRS-1001.2).
-// Returns { suggestion: { move, label }, fee, balance, handId, step }.
+// Returns { suggestion: { move, label, reason }, fee, balance, handId, step }.
 // The fee is not part of the round, so it isn't in the hand history or the
 // profile's money won and lost.
 export async function POST(request: Request) {
@@ -71,13 +72,14 @@ export async function POST(request: Request) {
 
     // Double and Split cost another original bet, from what's left.
     const affordsAnother = taken.balance >= stored.bet;
-    const { move } = suggestMove(hand.cards, dealerUp, {
+    const { move, reason } = suggestMove(hand.cards, dealerUp, {
       canDouble: canDouble(stored.state) && affordsAnother,
       canSplit: canSplit(stored.state) && affordsAnother,
     });
 
     return Response.json(
-      { suggestion: { move, label: MOVE_LABELS[move] }, fee, balance: taken.balance, handId, step },
+      // SRS-1003.1: every suggestion comes with its reason.
+      { suggestion: { move, label: MOVE_LABELS[move], reason }, fee, balance: taken.balance, handId, step },
       { status: 200 }
     );
   } finally {

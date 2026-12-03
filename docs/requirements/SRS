@@ -2389,6 +2389,12 @@ Traces to: UR-219
 
 *Traces to: UR-302*
 
+**SRS-302.9, CL, 3D roulette table.** The roulette page shall show the roulette table, wheel and ball in 3D in the casino floor's style, seen from a player's seat. The player shall place bets by clicking the spots on the 3D table's printed betting layout, which shall show each bet as chips on its spot and, once a spin's result is displayed, highlight the winning spots; the other controls (chips, Undo, Clear Bets, Let it ride, Spin) shall be laid over the view, and the 2D betting board shall stay available for keyboard and screen reader users. Where the browser cannot draw 3D, the system shall show the 2D wheel and betting board.
+
+*Note added on 2026-12-03: placing bets on the 3D table itself replaced laying the 2D betting board over the view, which hid most of the table.*
+
+*Traces to: UR-302*
+
 **UR-303, CL \- View Spin Result**
 
 ***User story:** As a roulette player, I want the game to clearly display the winning number and color, so that I immediately know whether I won.*

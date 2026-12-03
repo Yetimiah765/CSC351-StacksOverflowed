@@ -10,7 +10,8 @@ import * as THREE from 'three';
 // up whatever the rigs' conventions. The hips also take the source's bounce
 // and sway, scaled to the target's height.
 
-const baseName = (name: string) => name.replace(/^mixamorig:?/, '');
+// Some Mixamo downloads number the prefix (mixamorig7:Hips); three drops the colon.
+const baseName = (name: string) => name.replace(/^mixamorig\d*:?/, '');
 
 function bonesByName(root: THREE.Object3D, onlyBones: boolean) {
   const bones = new Map<string, THREE.Object3D>();

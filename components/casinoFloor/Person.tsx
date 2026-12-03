@@ -282,7 +282,7 @@ function Body({ who, modelUrl, motion, idleOffset = 0, pose = 'idle', hands = { 
   const bones = useMemo(() => {
     const found = new Map<string, THREE.Object3D>();
     body.traverse((object) => {
-      if ((object as THREE.Bone).isBone) found.set(object.name.replace(/^mixamorig:?/, ''), object);
+      if ((object as THREE.Bone).isBone) found.set(object.name.replace(/^mixamorig\d*:?/, ''), object);
     });
     return found;
   }, [body]);

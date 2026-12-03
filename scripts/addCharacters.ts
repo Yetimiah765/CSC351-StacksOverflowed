@@ -10,7 +10,7 @@
 // 3. npm run characters:add
 //
 // Each FBX becomes public/models/characters/<id>.glb: converted to glTF
-// binary, its textures resized to at most 1024 px, and its meshes
+// binary, its textures resized to at most 1024 px and turned into WebP, and its meshes
 // meshopt-compressed like the other models in public/models/ (drei's
 // useGLTF decodes them). Then public/models/characters/installed.json is
 // rewritten to list every character whose .glb is there, which is how the
@@ -46,8 +46,12 @@ async function main() {
     const fbxFiles = readdirSync(inputDir).filter((file) => file.toLowerCase().endsWith('.fbx'));
     if (fbxFiles.length) {
       const convert = tool<(src: string, dest: string, opts?: string[]) => Promise<string>>('fbx2gltf');
-      tool('@gltf-transform/cli/package.json');
-      const cli = join(require.resolve('@gltf-transform/cli/package.json'), '..', 'bin', 'cli.js');
+      // Run by its file, since the package doesn't export anything require() can load.
+      const cli = join(root, 'node_modules', '@gltf-transform', 'cli', 'bin', 'cli.js');
+      if (!existsSync(cli)) {
+        console.error(`@gltf-transform/cli isn't installed. Run:\n  npm install --no-save fbx2gltf @gltf-transform/cli`);
+        process.exit(1);
+      }
       mkdirSync(workDir, { recursive: true });
 
       for (const file of fbxFiles) {
@@ -63,11 +67,15 @@ async function main() {
         }
         const raw = join(workDir, `${character.id}.glb`);
         const resized = join(workDir, `${character.id}.resized.glb`);
+        const webp = join(workDir, `${character.id}.webp.glb`);
         const out = join(outputDir, `${character.id}.glb`);
         console.log(`${character.name}: converting ${file}…`);
         await convert(join(inputDir, file), raw);
-        execFileSync(process.execPath, [cli, 'resize', raw, resized, '--width', '1024', '--height', '1024'], { stdio: 'inherit' });
-        execFileSync(process.execPath, [cli, 'meshopt', resized, out], { stdio: 'inherit' });
+        const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { stdio: 'inherit' });
+        run('resize', raw, resized, '--width', '1024', '--height', '1024');
+        // WebP textures (three loads EXT_texture_webp) are a fraction of the PNGs' size.
+        run('webp', resized, webp, '--quality', '85');
+        run('meshopt', webp, out);
         added.push(character.name);
       }
       rmSync(workDir, { recursive: true, force: true });

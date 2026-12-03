@@ -7,8 +7,10 @@
  * every browser gets, they try to read and change other players' rows.
  *
  * Each test asserts what SHOULD happen in a secure app. While RLS is off on
- * the table, its tests FAIL, and each failure message names the attack that
- * worked. Once supabase/rls-slot-spins.sql has been run, they should PASS.
+ * the table, the attack tests FAIL, and each failure message names the
+ * attack that worked. While RLS is on with no policy (our database's starting
+ * state), the owner's own read FAILS instead. Once supabase/rls-slot-spins.sql
+ * has been run, they should all PASS.
  *
  * This app logs players in with its own username/password, not Supabase
  * Auth, so each test player is a `players` row linked to a Supabase Auth

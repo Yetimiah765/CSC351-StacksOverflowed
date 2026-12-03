@@ -26,7 +26,7 @@ The policy is `USING ( (SELECT auth.uid()) IS NOT NULL AND player_id = (SELECT p
 
 ## Attacks
 
-Each attack works while the table is open and is blocked once the policy is in.
+Each attack would work on a table with RLS off, and is blocked once the policy is in.
 
 | # | Attack | Blocked by |
 |---|---|---|
@@ -38,15 +38,15 @@ Each attack works while the table is open and is blocked once the policy is in.
 | 6 | Alice changes her own spin's payout (SRS-309.6) | No update policy: 0 rows updated |
 | 7 | Bob deletes Alice's spin | No delete policy: 0 rows deleted |
 | 8 | Alice deletes her own spin to erase a loss | No delete policy: 0 rows deleted |
-| ✓ | Alice can still read her own spins | The select policy allows the owner. This control check passes before and after the fix. |
+| ✓ | Alice can still read her own spins | The select policy allows the owner. |
 
 ## Note on the "before" state
 
-Our shared database already had RLS switched on for every table, with **no policies**, so it denied everything. Against that, the tests passed without any fix. To show the attacks are real, I ran `supabase/rls-slot-spins-before.sql`, which drops the policy and turns RLS off, just before taking the before screenshot. I ran `supabase/rls-slot-spins.sql` straight after.
+Our shared database already had RLS switched on for every table, with **no policies**, so it denied everything, including the owner. The professor knows about this and said we don't need to turn RLS off first. So before the fix, the 8 attacks are already blocked, but the control test fails: Alice can't read her own spins, and the app's own data is locked even to its owner. After `supabase/rls-slot-spins.sql`, all 9 pass. The owner can read their own spins and every attack is still blocked.
 
 ## Evidence
 
-- [ ] Screenshot: tests failing before the fix
+- [ ] Screenshot: tests before the fix (the owner's read fails)
 - [ ] Screenshot: RLS on and the policy listed (the check queries)
 - [ ] Screenshot: tests passing after the fix
 - [ ] The app still works (the slot machine spins)

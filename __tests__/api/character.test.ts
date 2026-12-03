@@ -128,7 +128,7 @@ describe('character list', () => {
     expect(ids[0]).toBe('michelle');
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(
-      expect.arrayContaining(['adam', 'bryce', 'david', 'james', 'joe', 'josh', 'leonard', 'louise', 'martha', 'megan', 'remy', 'sophie', 'suzie'])
+      expect.arrayContaining(['adam', 'bryce', 'david', 'elizabeth', 'james', 'joe', 'josh', 'leonard', 'louise', 'megan', 'remy', 'sophie', 'suzie'])
     );
     expect(isCharacterId('remy')).toBe(true);
     expect(isCharacterId('Remy')).toBe(false);

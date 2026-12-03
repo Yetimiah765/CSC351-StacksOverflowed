@@ -4,14 +4,18 @@ import { MOVE_LABELS, suggestMove, suggestionFee } from '../../../../lib/blackja
 import { requirePlayerId } from '../auth';
 import { changeBalance, finishBusy, getHand, startBusy } from '../hands';
 
-// The AI assistant (SRS-1001 - SRS-1004). Body: { handId }, the round in
-// play. Takes the fee, 10% of the active hand's bet rounded up to whole
+// The AI assistant (SRS-1001 - SRS-1004). Body: { handId, step }, from the
+// view the player asked on, as for a move. It only answers on the player's
+// request during their turn on their round in play (SRS-1002.1): with no round
+// in play it's a 404, and a round that has moved on since (another move, a
+// double click, another tab) or has no hand left to play is a 409, with
+// nothing taken. Takes the fee, 10% of the active hand's bet rounded up to whole
 // coins (SRS-1001.1, suggestionFee()), then returns the basic-strategy move
 // for the hand being played (lib/blackjackAdvice.ts): Double and Split are
 // only suggested when the rules allow them and the balance left after the
 // fee covers another bet. Nothing about the round changes. A balance below
 // the fee is refused with an error and nothing is taken (SRS-1001.2).
-// Returns { suggestion: { move, label }, fee, balance, handId }.
+// Returns { suggestion: { move, label }, fee, balance, handId, step }.
 // The fee is not part of the round, so it isn't in the hand history or the
 // profile's money won and lost.
 export async function POST(request: Request) {
@@ -21,16 +25,16 @@ export async function POST(request: Request) {
   const { playerId, errorResponse } = await requirePlayerId(request, supabase);
   if (errorResponse) return errorResponse;
 
-  let body: { handId?: unknown };
+  let body: { handId?: unknown; step?: unknown };
   try {
     body = await request.json();
   } catch {
     return Response.json({ error: 'Invalid request body.' }, { status: 400 });
   }
 
-  const { handId } = body ?? {};
-  if (typeof handId !== 'number' || !Number.isSafeInteger(handId)) {
-    return Response.json({ error: 'Send the handId of the hand to get a suggestion for.' }, { status: 400 });
+  const { handId, step } = body ?? {};
+  if (typeof handId !== 'number' || typeof step !== 'number' || !Number.isSafeInteger(handId)) {
+    return Response.json({ error: 'Send the handId and step of the hand to get a suggestion for.' }, { status: 400 });
   }
 
   // Shares the moves' busy flag, so a suggestion and a move can't overlap.
@@ -42,8 +46,9 @@ export async function POST(request: Request) {
     const found = await getHand(supabase, playerId!);
     if (!found.ok) return Response.json({ error: 'Unable to load your hand. Please try again.' }, { status: 500 });
     const stored = found.hand;
+    // SRS-1002.1: only during the player's turn, on the move they're looking at.
     if (!stored) return Response.json({ error: 'You have no hand in play.' }, { status: 404 });
-    if (stored.handId !== handId) {
+    if (stored.handId !== handId || stored.state.step !== step) {
       return Response.json({ error: 'That hand already moved on, maybe in another tab.' }, { status: 409 });
     }
     const hand = stored.state.hands[stored.state.active];
@@ -72,7 +77,7 @@ export async function POST(request: Request) {
     });
 
     return Response.json(
-      { suggestion: { move, label: MOVE_LABELS[move] }, fee, balance: taken.balance, handId },
+      { suggestion: { move, label: MOVE_LABELS[move] }, fee, balance: taken.balance, handId, step },
       { status: 200 }
     );
   } finally {

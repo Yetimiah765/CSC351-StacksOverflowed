@@ -334,9 +334,11 @@ export default function BlackjackPage() {
   const [error, setError] = useState<string | null>(null);
   // Good news to show, like the bet of a lost hand coming back.
   const [notice, setNotice] = useState<string | null>(null);
-  // The AI assistant's last suggestion, for the round it was asked on.
+  // The AI assistant's last suggestion, for the hand and step it was asked
+  // on: it only shows while that move is still the player's (SRS-1002.1).
   const [suggestion, setSuggestion] = useState<{
     handId: number;
+    step: number;
     move: BlackjackMove;
     label: string;
     fee: number;
@@ -535,9 +537,17 @@ export default function BlackjackPage() {
 
   // SRS-1001.1: the suggestion fee, 10% of the bet of the hand being played.
   const fee = activeHand ? suggestionFee(activeHand.bet) : null;
-  const shownSuggestion = suggestion && inPlay && suggestion.handId === hand.handId ? suggestion : null;
-  const suggestAllowed = inPlay && !busy && activeHand !== undefined;
+  const shownSuggestion =
+    suggestion && inPlay && suggestion.handId === hand.handId && suggestion.step === hand.step ? suggestion : null;
+  // SRS-1002.1: only during the player's turn, once per move.
+  const suggestAllowed = inPlay && !busy && activeHand !== undefined && !shownSuggestion;
+  const suggestReason = !inPlay
+    ? "Deal a hand to ask for a suggestion."
+    : shownSuggestion
+      ? "You already have a suggestion for this move."
+      : undefined;
 
+  // SRS-1002.1: a suggestion is made only when the player asks for one.
   async function getSuggestion() {
     if (!hand || hand.finished || busy || fee === null) return;
     setError(null);
@@ -550,12 +560,14 @@ export default function BlackjackPage() {
     }
     setBusy(true);
     try {
-      const { res, data } = await post("/api/blackjack/suggest", { handId: hand.handId });
+      const { res, data } = await post("/api/blackjack/suggest", { handId: hand.handId, step: hand.step });
       if (!res.ok) {
         setError(data.error ?? "Could not get a suggestion. Please try again.");
+        // e.g. the hand moved on in another tab: show where it is now.
+        if (res.status === 404 || res.status === 409) await loadHand();
         return;
       }
-      setSuggestion({ handId: data.handId, fee: data.fee, ...data.suggestion });
+      setSuggestion({ handId: data.handId, step: data.step, fee: data.fee, ...data.suggestion });
       // SRS-1001.1: the fee was taken from the balance.
       notifyBalanceChanged();
     } catch {
@@ -633,6 +645,7 @@ export default function BlackjackPage() {
                 type="button"
                 onClick={getSuggestion}
                 disabled={!suggestAllowed}
+                title={suggestReason}
                 className="mt-3 rounded-xl bg-emerald-400 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-emerald-400 sm:mt-auto"
               >
                 Get suggestion

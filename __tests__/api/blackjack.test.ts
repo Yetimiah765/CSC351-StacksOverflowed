@@ -1062,9 +1062,43 @@ describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', 
     expect((await (await ask()).json()).suggestion.move).toBe('hit');
   });
 
+  it('only answers for the round in play, at the step it was asked on (SRS-1002.1)', async () => {
+    signedIn();
+    expect((await ask()).status).toBe(404);
+
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    // Asked on a view from before the latest move.
+    expect((await ask({ handId: 4, step: 1 })).status).toBe(409);
+    signedIn();
+    // Asked about another round.
+    expect((await ask({ handId: 5, step: 0 })).status).toBe(409);
+    expect(tables.players.update).not.toHaveBeenCalled();
+  });
+
+  it('answers with the step it was asked on, so the page can tell when it’s stale (SRS-1002.1)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(950);
+
+    expect(await (await ask()).json()).toMatchObject({ handId: 4, step: 0 });
+  });
+
+  it('turns a suggestion away while a move is still being played', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    startBusy(1);
+
+    expect((await ask()).status).toBe(409);
+    expect(tables.players.update).not.toHaveBeenCalled();
+    finishBusy(1);
+  });
+
   it('rejects a bad body and a missing session', async () => {
     signedIn();
     expect((await ask({ handId: 'x' })).status).toBe(400);
+    signedIn();
+    expect((await ask({ handId: 4 })).status).toBe(400);
     expect((await suggest(req('/suggest', { handId: 4, step: 0 }, null))).status).toBe(401);
   });
 });

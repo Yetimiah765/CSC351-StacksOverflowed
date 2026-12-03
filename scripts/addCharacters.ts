@@ -47,12 +47,26 @@ function tool<T>(name: string): T {
  * made solid; hair, eyelashes and brows keep their texture's cut-out edges
  * (alpha mask) and are drawn from both sides, as hair cards need.
  */
+/** The parts of a gltf-transform Material that fixMaterials uses. */
+interface GltfMaterial {
+  getName(): string;
+  getBaseColorFactor(): number[];
+  setBaseColorFactor(factor: number[]): GltfMaterial;
+  setAlphaMode(mode: 'OPAQUE' | 'MASK' | 'BLEND'): GltfMaterial;
+  setAlphaCutoff(cutoff: number): GltfMaterial;
+  setDoubleSided(doubleSided: boolean): GltfMaterial;
+}
+
 async function fixMaterials(input: string, output: string) {
-  const { NodeIO } = await import('@gltf-transform/core');
-  const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
+  // Installed only for this run (npm install --no-save), so imported by a
+  // name TypeScript doesn't check: they aren't there when the app is built.
+  const core = '@gltf-transform/core';
+  const extensions = '@gltf-transform/extensions';
+  const { NodeIO } = await import(core);
+  const { ALL_EXTENSIONS } = await import(extensions);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const document = await io.read(input);
-  for (const material of document.getRoot().listMaterials()) {
+  for (const material of document.getRoot().listMaterials() as GltfMaterial[]) {
     const [r, g, b] = material.getBaseColorFactor();
     material.setBaseColorFactor([r, g, b, 1]);
     if (/hair|lash|brow/i.test(material.getName())) {

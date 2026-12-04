@@ -19,6 +19,7 @@ import {
   LUGGAGE_CART,
   TILE_METRES,
 } from '../../lib/casinoFloor';
+import { JACKPOT_SEED, jackpotAt, wonWhen } from '../../lib/jackpot';
 import { CASINO_DOOR_HALF, CASINO_DOOR_HEIGHT, FRONT_WALL_Z } from './CasinoFront';
 import Fountain from './Fountain';
 import FrontDesk from './FrontDesk';
@@ -353,21 +354,43 @@ function Poster({ game, side, z, y = 2.75 }: { game: PosterGame; side: -1 | 1; z
   );
 }
 
+/**
+ * Paints the jackpot board for the moment `now` (SRS-107.12), unless it
+ * already shows exactly that. The amount comes from the time alone
+ * (lib/jackpot.ts), so it's the same for everyone and a reload carries on.
+ * Returns whether it painted.
+ */
+function paintJackpotAt(board: ReturnType<typeof jackpotBoard>, shown: MutableRefObject<string>, now: number) {
+  const jackpot = jackpotAt(now);
+  const coins = (amount: number) => amount.toLocaleString('en-US');
+  const headline = jackpot.justWon ? 'JACKPOT WON!' : 'PROGRESSIVE JACKPOT';
+  const footer = jackpot.justWon
+    ? `COINS  ·  STARTING AGAIN FROM ${coins(JACKPOT_SEED)}`
+    : jackpot.lastWin
+      ? `COINS  ·  LAST WON ${wonWhen(jackpot.lastWin.at, now)}: ${coins(jackpot.lastWin.amount)}`
+      : 'COINS';
+  // The headline flashes twice a second while a win is announced.
+  const flash = jackpot.justWon && Math.floor(now / 500) % 2 === 0;
+  const key = `${jackpot.amount}|${headline}|${footer}|${flash}`;
+  if (key === shown.current) return false;
+  shown.current = key;
+  paintJackpotBoard(board.ctx, { amount: jackpot.amount, headline, footer, flash });
+  return true;
+}
+
 /** The progressive jackpot's LED board over the front desk, ticking up while the lobby's shown. */
 function JackpotBoard({ side, z, state }: { side: -1 | 1; z: number; state: MutableRefObject<LobbyState> }) {
-  const jackpot = useRef({ amount: 1_284_512, next: 0 });
+  const shown = useRef('');
+  const next = useRef(0);
   const board = useMemo(() => {
     const made = jackpotBoard();
-    paintJackpotBoard(made.ctx, jackpot.current.amount);
+    paintJackpotAt(made, shown, Date.now());
     return made;
   }, []);
   useFrame(({ clock }) => {
-    const now = clock.elapsedTime;
-    if (!state.current.shown || now < jackpot.current.next) return;
-    jackpot.current.next = now + 0.2;
-    jackpot.current.amount += 1 + Math.floor(Math.random() * 37);
-    paintJackpotBoard(board.ctx, jackpot.current.amount);
-    board.texture.needsUpdate = true;
+    if (!state.current.shown || clock.elapsedTime < next.current) return;
+    next.current = clock.elapsedTime + 0.2;
+    if (paintJackpotAt(board, shown, Date.now())) board.texture.needsUpdate = true;
   });
   const w = 1.9;
   const h = (w * 320) / 1024;
@@ -725,7 +748,8 @@ export default function Lobby({
         {/* The marble floor, the red carpet down the middle, door to door, and the inlay halfway. */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[doorX, 0.002, mid]} receiveShadow>
           <planeGeometry args={[HALF_W * 2, depth]} />
-          <meshPhysicalMaterial map={marble} bumpMap={marble} bumpScale={0.5} roughness={0.25} clearcoat={0.8} clearcoatRoughness={0.15} />
+          {/* No reflection of the lobby's picture on the big flat floor (SRS-107.14): from one spot it knows only directions, so things would show up in the wrong place. */}
+          <meshPhysicalMaterial map={marble} bumpMap={marble} bumpScale={0.5} roughness={0.25} clearcoat={0.8} clearcoatRoughness={0.15} envMapIntensity={0} />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[doorX, 0.005, mid + 1.2]} receiveShadow>
           <planeGeometry args={[2.3, depth + 2.4]} />

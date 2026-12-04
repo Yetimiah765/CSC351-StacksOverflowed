@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import BackToHome from '../../components/BackToHome';
 import BioEditor from '../../components/profile/BioEditor';
 import CosmeticsSection from '../../components/profile/CosmeticsSection';
+import CharacterSection from '../../components/profile/CharacterSection';
 import DeleteAccountDialog from '../../components/profile/DeleteAccountDialog';
 import PasswordEditor, { type PasswordChange } from '../../components/profile/PasswordEditor';
 import ProfileField from '../../components/profile/ProfileField';
@@ -312,6 +313,7 @@ export default function ProfilePage() {
               loadError={cosmeticsError}
               onEquip={equipCosmetic}
             />
+            <CharacterSection />
             <StatsSection stats={stats} loadError={statsError} />
 
             {/* UR-106: deleting the account, apart at the bottom of the page. */}

@@ -1228,6 +1228,22 @@ flowchart LR
 
 *Traces to: UR-107, UR-202*
 
+**SRS-107.12, JO, Lobby jackpot board.** The lobby's progressive jackpot board shall show the same amount to everyone looking at it at the same moment, and shall carry on from that amount rather than starting over when the page is opened or reloaded. The amount shall grow unevenly, as bets would add to it, faster in the evening than overnight. Every 2 to 6 days it shall be shown as won: the board shall announce the win for a minute, then start again from 250,000 coins and show when it was last won and for how much. The board is for show; no game pays it out.
+
+*Traces to: UR-107*
+
+**SRS-107.13, JO, Graphics quality.** The casino floor and lobby shall choose a graphics quality for the player's device: the richer lighting of SRS-107.14 and SRS-107.16 where the device keeps drawing them smoothly, and the lighting from before them where it doesn't. When the frame rate stays below 45 frames a second at the higher quality, the system shall turn the richer lighting down without reloading the page, and the device shall start at the lower quality on later visits.
+
+*Traces to: UR-107*
+
+**SRS-107.14, JO, Room reflections.** Metal and glass surfaces on the casino floor and in the lobby shall reflect the room they are in.
+
+*Traces to: UR-107*
+
+**SRS-107.16, JO, Shadows under the games.** Each game on the casino floor shall have a soft shadow on the floor under its table or machine, each of its chairs and its dealer, as the light above it would cast; the pillars and plants shall have one too.
+
+*Traces to: UR-107*
+
 ### UR-108, JO – Select Game
 
 *User story: As a logged-in player, I want to select an available game from the home page, so that I can begin playing.*
@@ -2386,6 +2402,12 @@ Traces to: UR-219
 *Traces to: UR-302, UR-303*
 
 **SRS-302.8, CL, Ball animation.** During the wheel animation, the system shall show the ball traveling around the wheel rim in the opposite direction to the wheel's rotation and settling into the winning pocket when the wheel stops.
+
+*Traces to: UR-302*
+
+**SRS-302.9, CL, 3D roulette table.** The roulette page shall show the roulette table, wheel and ball in 3D in the casino floor's style, seen from a player's seat. The player shall place bets by clicking the spots on the 3D table's printed betting layout, which shall show each bet as chips on its spot and, once a spin's result is displayed, highlight the winning spots; the other controls (chips, Undo, Clear Bets, Let it ride, Spin) shall be laid over the view, and the 2D betting board shall stay available for keyboard and screen reader users. Where the browser cannot draw 3D, the system shall show the 2D wheel and betting board.
+
+*Note added on 2026-12-03: placing bets on the 3D table itself replaced laying the 2D betting board over the view, which hid most of the table.*
 
 *Traces to: UR-302*
 

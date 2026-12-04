@@ -382,6 +382,36 @@ export function softShadowTexture() {
 }
 
 /**
+ * A soft shadow for a floor patch (SRS-107.16), fully dark in the middle and
+ * fading to nothing at the edge: round (for a table, stool or dealer) or a
+ * box with soft edges (for a chair or machine). Its strength is the
+ * material's opacity, so both kinds match.
+ */
+export function floorShadowTexture(round: boolean) {
+  const size = 128;
+  const { element, ctx } = canvas(size, size);
+  if (round) {
+    const shade = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    shade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    shade.addColorStop(0.45, 'rgba(0, 0, 0, 0.85)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, size, size);
+  } else {
+    // Nested boxes, each inset a little more: a box shadow whose edges fade
+    // over the outer 30%. The i-th layer's alpha, 1 / (steps - i), makes the
+    // darkness build up evenly, reaching fully dark inside the last box.
+    const steps = 16;
+    for (let i = 0; i < steps; i++) {
+      const inset = (i / steps) * size * 0.3;
+      ctx.fillStyle = `rgba(0, 0, 0, ${1 / (steps - i)})`;
+      ctx.fillRect(inset, inset, size - 2 * inset, size - 2 * inset);
+    }
+  }
+  return texture(element);
+}
+
+/**
  * The soft shadow of a curved desk on the floor: an arc `radius` metres out
  * from the middle of a square `size` metres across, `span` radians long and
  * centred on +x (angles towards +y on the canvas, +z in the world).
@@ -690,19 +720,27 @@ export function jackpotBoard() {
   return { texture: texture(element), ctx };
 }
 
-export function paintJackpotBoard(ctx: CanvasRenderingContext2D, amount: number) {
+/**
+ * Paints the jackpot board (SRS-107.12): the headline, the amount in LED
+ * digits and a footer line. `flash` lights the headline white, for the
+ * minute the board announces a win.
+ */
+export function paintJackpotBoard(
+  ctx: CanvasRenderingContext2D,
+  { amount, headline, footer, flash = false }: { amount: number; headline: string; footer: string; flash?: boolean },
+) {
   const w = 1024;
   const h = 320;
   ctx.fillStyle = '#07040c';
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = '#d4af37';
+  ctx.strokeStyle = flash ? '#fff7d6' : '#d4af37';
   ctx.lineWidth = 8;
   ctx.strokeRect(10, 10, w - 20, h - 20);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = '900 54px "Arial Black", Arial, sans-serif';
-  ctx.fillText('PROGRESSIVE JACKPOT', w / 2, 74);
+  ctx.fillStyle = flash ? '#ffffff' : '#fbbf24';
+  ctx.font = `900 ${Math.round(fitText(ctx, headline, '900', 54, w - 80, '"Arial Black", Arial, sans-serif'))}px "Arial Black", Arial, sans-serif`;
+  ctx.fillText(headline, w / 2, 74);
   // LED digits: a faint grid of unlit segments behind the lit amount.
   const text = amount.toLocaleString('en-US');
   ctx.font = '900 140px "Courier New", monospace';
@@ -713,9 +751,9 @@ export function paintJackpotBoard(ctx: CanvasRenderingContext2D, amount: number)
   ctx.fillStyle = '#ff5a36';
   ctx.fillText(text, w / 2, 200);
   ctx.shadowBlur = 0;
-  ctx.font = '700 30px Arial, sans-serif';
   ctx.fillStyle = '#fde68a';
-  ctx.fillText('COINS  ·  ANY GAME CAN WIN IT', w / 2, 280);
+  ctx.font = `700 ${Math.round(fitText(ctx, footer, '700', 30, w - 80, 'Arial, sans-serif'))}px Arial, sans-serif`;
+  ctx.fillText(footer, w / 2, 280);
 }
 
 /** The inlay in the middle of the lobby's floor: a giant poker chip in marble and gold, with a compass star. */

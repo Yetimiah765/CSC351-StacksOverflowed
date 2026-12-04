@@ -859,6 +859,7 @@ export default function CasinoFloor() {
                 onDrinkDone={drunk}
                 slosh={slosh}
                 sloshGentle={prefersReducedMotion()}
+                reducedMotion={prefersReducedMotion()}
                 paused={opening || tabletOpen}
               />
             </div>

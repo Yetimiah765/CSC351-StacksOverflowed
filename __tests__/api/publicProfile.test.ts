@@ -153,10 +153,21 @@ describe('Public profile API route', () => {
   it("gives poker seats the default icon for a stored photo that can't be read (SRS-8.2, bug #1122)", async () => {
     tables.players.maybeSingleResult = { data: { profile_photo: '\\x89504e470d0a1a0a00' }, error: null };
 
-    const response = await getAvatar(new Request('http://localhost/api/players/7/avatar'), { params: { playerId: '7' } });
+    const response = await getAvatar(new Request('http://localhost/api/players/7/avatar', { headers: TABLE_MATE }), { params: { playerId: '7' } });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ avatarUrl: null });
+  });
+
+  it("refuses a seat's avatar without a live session, before reading any photo", async () => {
+    const avatar = (headers: Record<string, string>) =>
+      getAvatar(new Request('http://localhost/api/players/7/avatar', { headers }), { params: { playerId: '7' } });
+
+    expect((await avatar({})).status).toBe(401);
+    expect((await avatar({ authorization: 'not-a-bearer-token' })).status).toBe(401);
+    tables.player_sessions.maybeSingleResult = { data: null, error: null };
+    expect((await avatar({ authorization: 'Bearer not-a-live-session' })).status).toBe(401);
+    expect(tables.players.select).not.toHaveBeenCalled();
   });
 
   it('returns no photo, for the blank default icon, when there is none (SRS-121.5)', async () => {

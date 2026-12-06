@@ -1369,6 +1369,11 @@ CREATE TABLE poker_tables (
         CHECK (NOT hand_in_progress OR dealer_button_seat IS NOT NULL)
 );
 
+-- Only the poker server (service role, which bypasses row level security)
+-- reads or writes poker_tables; with no policies the public anon key gets nothing
+-- (RLS, JN; migration 2026-12-06_rls_jn_tables.sql).
+ALTER TABLE poker_tables ENABLE ROW LEVEL SECURITY;
+
 -- The lobby's tables. Keep in step with POKER_TABLES in lib/pokerTables.ts.
 INSERT INTO poker_tables (table_key, table_name, max_seats, small_blind, big_blind) VALUES
     ('low-1',  'Low Stakes 1',  6,  2,  5),
@@ -1598,6 +1603,11 @@ CREATE TABLE poker_removal_notices (
     CONSTRAINT chk_poker_removal_notices_delivery
         CHECK (delivered_at IS NULL OR delivered_at >= removed_at)
 );
+
+-- Only the poker server (service role, which bypasses row level security)
+-- reads or writes poker_removal_notices; with no policies the public anon key gets nothing
+-- (RLS, JN; migration 2026-12-06_rls_jn_tables.sql).
+ALTER TABLE poker_removal_notices ENABLE ROW LEVEL SECURITY;
 
 -- Supports SRS-9.12: find a returning player's undelivered notices quickly.
 CREATE INDEX ix_poker_removal_notices_undelivered

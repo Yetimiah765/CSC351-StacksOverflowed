@@ -82,7 +82,7 @@ export function usePlayerProfile() {
         }
         const loaded = data.profile as OwnProfile;
         setProfile(loaded);
-        fetch(`/api/players/${loaded.playerId}/avatar`)
+        fetch(`/api/players/${loaded.playerId}/avatar`, { headers: { Authorization: `Bearer ${stored}` } })
           .then((avatar) => (avatar.ok ? avatar.json() : null))
           .then((avatar: { avatarUrl?: string | null } | null) => {
             if (avatar?.avatarUrl) setProfile((current) => (current ? { ...current, profilePhotoDataUrl: avatar.avatarUrl ?? null } : current));

@@ -356,26 +356,27 @@ export default function PokerTablePage({ params }: { params: { tableId: string }
   // with their equipped cosmetics. Until those arrive, a seat shows the plain
   // card backs and the table's stakes chip.
   useEffect(() => {
-    if (!tableState) return;
+    if (!tableState || !token) return;
 
     tableState.seats.forEach((seat) => {
       const playerId = seat.playerId;
       if (!playerId || fetchedAvatarsRef.current.has(playerId)) return;
       fetchedAvatarsRef.current.add(playerId);
 
-      fetch(`/api/players/${playerId}/avatar`)
+      const auth = { headers: { Authorization: `Bearer ${token}` } };
+      fetch(`/api/players/${playerId}/avatar`, auth)
         .then((res) => res.json())
         .then((data) => setAvatars((prev) => ({ ...prev, [playerId]: data.avatarUrl ?? null })))
         .catch(() => setAvatars((prev) => ({ ...prev, [playerId]: null })));
 
-      fetch(`/api/players/${playerId}/cosmetics`)
+      fetch(`/api/players/${playerId}/cosmetics`, auth)
         .then((res) => (res.ok ? res.json() : null))
         .then((data: EquippedArt | null) => {
           if (data) setCosmetics((prev) => ({ ...prev, [playerId]: data }));
         })
         .catch(() => {});
     });
-  }, [tableState]);
+  }, [tableState, token]);
 
   // Someone else may sit in the seat this player picked before they buy in.
   useEffect(() => {

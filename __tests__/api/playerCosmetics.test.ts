@@ -17,8 +17,17 @@ function makeTableMock() {
   return builder;
 }
 
+// A live session for player 9, the one asking (lib/auth.ts looks the token up here).
+const sessions = {
+  select: vi.fn(() => sessions),
+  eq: vi.fn(() => sessions),
+  maybeSingle: vi.fn(() => Promise.resolve(sessions.result)),
+  result: { data: { player_id: 9 } as unknown, error: null as unknown },
+};
+
 const tables = {
   player_equipped_cosmetics: makeTableMock(),
+  player_sessions: sessions,
 };
 
 vi.mock('../../lib/supabase', () => ({
@@ -29,8 +38,10 @@ vi.mock('../../lib/supabase', () => ({
 
 import { GET } from '../../app/api/players/[playerId]/cosmetics/route';
 
-function get(playerId: string) {
-  return GET(new Request(`http://localhost/api/players/${playerId}/cosmetics`), { params: { playerId } });
+const LOGGED_IN = { authorization: 'Bearer live-token' };
+
+function get(playerId: string, headers: Record<string, string> = LOGGED_IN) {
+  return GET(new Request(`http://localhost/api/players/${playerId}/cosmetics`, { headers }), { params: { playerId } });
 }
 
 describe("A player's equipped cosmetics (shown at the poker table)", () => {
@@ -39,6 +50,15 @@ describe("A player's equipped cosmetics (shown at the poker table)", () => {
     table.select.mockClear();
     table.eq.mockClear();
     table.result = { data: [], error: null };
+    sessions.result = { data: { player_id: 9 }, error: null };
+  });
+
+  it('refuses a request without a live session, before reading anything', async () => {
+    expect((await get('7', {})).status).toBe(401);
+    expect((await get('7', { authorization: 'not-a-bearer-token' })).status).toBe(401);
+    sessions.result = { data: null, error: null };
+    expect((await get('7', { authorization: 'Bearer not-a-live-session' })).status).toBe(401);
+    expect(tables.player_equipped_cosmetics.select).not.toHaveBeenCalled();
   });
 
   it("returns the art key equipped in each category, for any player (SRS-120.1)", async () => {

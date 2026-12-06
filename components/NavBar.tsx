@@ -102,8 +102,10 @@ export default function NavBar() {
       setAvatarUrl(null);
       return;
     }
+    const token = getPlayerToken();
+    if (!token) return;
     let cancelled = false;
-    fetch(`/api/players/${playerId}/avatar`)
+    fetch(`/api/players/${playerId}/avatar`, { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data) setAvatarUrl(data.avatarUrl ?? null);

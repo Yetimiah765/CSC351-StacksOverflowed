@@ -10,6 +10,8 @@ import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { spinButtonLabel, spinOutcome } from '../../lib/roulette/result';
 import {
   CHIP_VALUES,
+  MIN_CUSTOM_CHIP,
+  parseCustomChip,
   betsAfterSpin,
   removeChip,
   pocketColor,
@@ -103,6 +105,9 @@ export default function RoulettePage() {
   const [token, setToken] = useState<string | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [selectedChip, setSelectedChip] = useState<number>(CHIP_VALUES[0]);
+  // SRS-301.5: the custom chip, any whole number of coins the player types.
+  const [customText, setCustomText] = useState('');
+  const [customSelected, setCustomSelected] = useState(false);
   const [bets, setBets] = useState<Record<string, PendingBet>>({});
   const [placements, setPlacements] = useState<{ key: string; amount: number }[]>([]);
   const [spinning, setSpinning] = useState(false);
@@ -156,8 +161,13 @@ export default function RoulettePage() {
 
   function placeChip(spot: BetSpot) {
     if (spinning) return; // SRS-301.2
+    const chip = customSelected ? parseCustomChip(customText) : selectedChip;
+    if (chip === null) {
+      setMessage(`Type a custom chip of at least ${MIN_CUSTOM_CHIP} coin, in whole coins.`); // SRS-301.5
+      return;
+    }
     // The balance is the only limit on a spin's bets (SRS-301.6's 500-coin limit was removed on 2026-12-08).
-    if (balance !== null && totalBet + selectedChip > balance) {
+    if (balance !== null && totalBet + chip > balance) {
       setMessage("You don't have enough coins for that bet."); // SRS-301.7
       return;
     }
@@ -165,9 +175,9 @@ export default function RoulettePage() {
     setMessage(null);
     setBets((prev) => ({
       ...prev,
-      [key]: { spot, amount: (prev[key]?.amount ?? 0) + selectedChip, riding: prev[key]?.riding ?? 0 },
+      [key]: { spot, amount: (prev[key]?.amount ?? 0) + chip, riding: prev[key]?.riding ?? 0 },
     }));
-    setPlacements((prev) => [...prev, { key, amount: selectedChip }]);
+    setPlacements((prev) => [...prev, { key, amount: chip }]);
   }
 
   function undo() {
@@ -403,16 +413,40 @@ export default function RoulettePage() {
             key={value}
             type="button"
             role="radio"
-            aria-checked={selectedChip === value}
+            aria-checked={!customSelected && selectedChip === value}
             disabled={spinning}
-            onClick={() => setSelectedChip(value)}
+            onClick={() => {
+              setSelectedChip(value);
+              setCustomSelected(false);
+            }}
             className={`flex h-12 w-12 items-center justify-center rounded-full border-4 border-dashed border-white/80 text-sm font-bold shadow-lg transition disabled:opacity-50 ${
               CHIP_STYLE[value]
-            } ${selectedChip === value ? '-translate-y-1 ring-4 ring-yellow-300' : 'opacity-80 hover:opacity-100'}`}
+            } ${!customSelected && selectedChip === value ? '-translate-y-1 ring-4 ring-yellow-300' : 'opacity-80 hover:opacity-100'}`}
           >
             {value}
           </button>
         ))}
+        <label
+          className={`flex h-12 items-center gap-1 rounded-full border-4 border-dashed border-white/80 bg-amber-500 px-3 text-sm font-bold text-slate-950 shadow-lg transition ${
+            customSelected ? '-translate-y-1 ring-4 ring-yellow-300' : 'opacity-80 hover:opacity-100'
+          } ${spinning ? 'opacity-50' : ''}`}
+        >
+          <span className="sr-only">Custom chip, any whole number of coins</span>
+          <span aria-hidden="true">Custom</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="Any"
+            value={customText}
+            disabled={spinning}
+            onFocus={() => setCustomSelected(true)}
+            onChange={(event) => {
+              setCustomText(event.target.value.replace(/\D/g, ''));
+              setCustomSelected(true);
+            }}
+            className="w-16 rounded-md bg-white/90 px-1.5 py-0.5 text-center text-sm text-slate-950 outline-none focus:ring-2 focus:ring-slate-950"
+          />
+        </label>
       </div>
 
       <div className="flex flex-wrap gap-2">

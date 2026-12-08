@@ -24,6 +24,20 @@ export type PocketColor = 'green' | 'red' | 'black';
 
 export const CHIP_VALUES = [5, 10, 25, 50, 100] as const;
 
+// SRS-301.5 (revised 2026-12-08): a custom chip is any whole number of coins
+// of at least MIN_CUSTOM_CHIP. roulette_bets.amount is an INTEGER, so
+// MAX_CUSTOM_CHIP is the most one chip can be.
+export const MIN_CUSTOM_CHIP = 1;
+export const MAX_CUSTOM_CHIP = 2_147_483_647;
+
+/** The value of the custom chip the player typed, or null if it isn't a whole number from 1 up. */
+export function parseCustomChip(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= MIN_CUSTOM_CHIP && value <= MAX_CUSTOM_CHIP ? value : null;
+}
+
 // Pocket order around a European wheel, clockwise from 0.
 export const WHEEL_ORDER = [
   0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14,

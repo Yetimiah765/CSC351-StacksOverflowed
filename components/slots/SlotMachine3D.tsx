@@ -22,7 +22,8 @@ import {
   CABINET,
   DECK,
   LEVER,
-  PAYTABLE_GLASS,
+  MESSAGE_BOARD,
+  PAYTABLE_STAND,
   REEL_FACES,
   REEL_SPINS,
   REEL_WINDOW,
@@ -36,7 +37,10 @@ import {
   reelRotationAt,
   reelSymbol,
   reelX,
+  boardMessage,
+  type BoardMessage,
   type CameraPose,
+  type MachineOutcome,
 } from '../../lib/slots3d';
 
 const LACQUER = '#9f1239';
@@ -113,12 +117,15 @@ function faceTexture(symbol: SlotSymbolName) {
   return canvasTexture(element);
 }
 
-const PAYTABLE_SIZE = { width: 1024, height: 768 };
+const PAYTABLE_SIZE = {
+  width: 768,
+  height: Math.round((768 * (PAYTABLE_STAND.top - PAYTABLE_STAND.bottom)) / PAYTABLE_STAND.width),
+};
 
 /**
- * The paytable printed on the glass above the reels, as on a real machine
- * (SRS-309.4): each winning row's symbols, multiplier and what it pays at the
- * selected bet. Once a win's shown, its row lights up gold (SRS-308.2).
+ * The paytable on its stand beside the machine (SRS-309.4): each winning
+ * row's symbols, multiplier and what it pays at the selected bet. Once a
+ * win's shown, its row lights up gold (SRS-308.2).
  */
 function usePaytableTexture(bet: number | null, winningRow: number | null) {
   const surface = useMemo(() => canvas(PAYTABLE_SIZE.width, PAYTABLE_SIZE.height), []);
@@ -126,61 +133,274 @@ function usePaytableTexture(bet: number | null, winningRow: number | null) {
   useEffect(() => {
     const { ctx } = surface;
     const { width: W, height: H } = PAYTABLE_SIZE;
-    const bg = ctx.createRadialGradient(W / 2, H * 0.4, 20, W / 2, H * 0.4, W * 0.7);
+    const bg = ctx.createRadialGradient(W / 2, H * 0.35, 20, W / 2, H * 0.35, H * 0.8);
     bg.addColorStop(0, '#4c0519');
     bg.addColorStop(1, '#12020a');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(10, 10, W - 20, H - 20);
+    ctx.lineWidth = 12;
+    ctx.strokeRect(12, 12, W - 24, H - 24);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 58px Arial';
+    ctx.font = '900 66px Arial';
     ctx.shadowColor = '#f59e0b';
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = 18;
     ctx.fillStyle = '#fcd34d';
-    ctx.fillText('P A Y T A B L E', W / 2, 62);
+    ctx.fillText('PAYTABLE', W / 2, 78);
     ctx.shadowBlur = 0;
-    const top = 116;
-    const rowH = (H - top - 26) / PAYTABLE.length;
+    ctx.font = 'bold 26px Arial';
+    ctx.fillStyle = 'rgba(253,230,138,0.7)';
+    ctx.fillText(bet === null ? 'Read along the payline' : `At your bet of ${bet}`, W / 2, 132);
+    const top = 170;
+    const rowH = (H - top - 30) / PAYTABLE.length;
     PAYTABLE.forEach((row, i) => {
       const y = top + rowH * i + rowH / 2;
       const lit = i === winningRow;
       if (lit) {
-        ctx.fillStyle = 'rgba(253,224,71,0.30)';
-        ctx.fillRect(28, y - rowH / 2 + 3, W - 56, rowH - 6);
+        ctx.fillStyle = 'rgba(253,224,71,0.32)';
+        ctx.fillRect(30, y - rowH / 2 + 4, W - 60, rowH - 8);
         ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 5;
-        ctx.strokeRect(28, y - rowH / 2 + 3, W - 56, rowH - 6);
+        ctx.lineWidth = 6;
+        ctx.strokeRect(30, y - rowH / 2 + 4, W - 60, rowH - 8);
       }
       row.reels.forEach((symbol, r) => {
-        const x = 110 + r * 108;
+        const x = 104 + r * 104;
         ctx.fillStyle = '#fffdf4';
         ctx.beginPath();
-        ctx.roundRect(x - 48, y - rowH / 2 + 8, 96, rowH - 16, 10);
+        ctx.roundRect(x - 46, y - rowH / 2 + 12, 92, rowH - 24, 10);
         ctx.fill();
         if (symbol) {
-          paintSymbol(ctx, symbol, x, y, rowH * 0.6);
+          paintSymbol(ctx, symbol, x, y, rowH * 0.5);
         } else {
           ctx.fillStyle = '#52525b';
           ctx.font = 'bold 20px Arial';
-          ctx.fillText('ANY', x, y - 10);
+          ctx.fillText('ANY', x, y - 11);
           ctx.fillText('OTHER', x, y + 12);
         }
       });
       ctx.textAlign = 'right';
-      ctx.font = '900 52px Arial';
+      ctx.font = '900 50px Arial';
       ctx.fillStyle = lit ? '#fef08a' : '#fcd34d';
-      ctx.fillText(`${row.multiplier}×`, 640, y + 2);
-      ctx.font = 'bold 40px "Courier New", monospace';
-      ctx.fillStyle = lit ? '#ffffff' : '#fde68a';
-      ctx.fillText(bet === null ? '' : `${(bet * row.multiplier).toLocaleString()} coins`, W - 50, y + 2);
+      ctx.fillText(`${row.multiplier}×`, W - 50, y - (bet === null ? 0 : 16));
+      if (bet !== null) {
+        ctx.font = 'bold 28px "Courier New", monospace';
+        ctx.fillStyle = lit ? '#ffffff' : '#fde68a';
+        ctx.fillText(`${(bet * row.multiplier).toLocaleString()} coins`, W - 50, y + 26);
+      }
       ctx.textAlign = 'center';
     });
     map.needsUpdate = true;
   }, [surface, map, bet, winningRow]);
   return map;
+}
+
+const BOARD_SIZE = { width: 1024, height: 320 };
+const BOARD_COLOURS: Record<BoardMessage['tone'], { headline: string; detail: string; glow: string }> = {
+  idle: { headline: '#fcd34d', detail: '#fde68a', glow: '#f59e0b' },
+  spinning: { headline: '#7dd3fc', detail: '#bae6fd', glow: '#0ea5e9' },
+  win: { headline: '#fde047', detail: '#6ee7b7', glow: '#facc15' },
+  lose: { headline: '#f87171', detail: '#fca5a5', glow: '#dc2626' },
+};
+
+/** The LED message board's face: the message in lit dots, redrawn when it changes. */
+function useBoardTexture(message: BoardMessage) {
+  const surface = useMemo(() => canvas(BOARD_SIZE.width, BOARD_SIZE.height), []);
+  const map = useMemo(() => canvasTexture(surface.element), [surface]);
+  useEffect(() => {
+    const { ctx } = surface;
+    const { width: W, height: H } = BOARD_SIZE;
+    const colours = BOARD_COLOURS[message.tone];
+    ctx.fillStyle = '#050203';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // Shrink a line to fit the board's width.
+    const fit = (text: string, size: number, weight: string) => {
+      let s = size;
+      ctx.font = `${weight} ${s}px Arial`;
+      while (ctx.measureText(text).width > W - 70 && s > 20) {
+        s -= 4;
+        ctx.font = `${weight} ${s}px Arial`;
+      }
+    };
+    ctx.shadowColor = colours.glow;
+    ctx.shadowBlur = 28;
+    fit(message.headline, 170, '900');
+    ctx.fillStyle = colours.headline;
+    ctx.fillText(message.headline, W / 2, H * 0.42);
+    ctx.shadowBlur = 14;
+    fit(message.detail, 58, 'bold');
+    ctx.fillStyle = colours.detail;
+    ctx.fillText(message.detail, W / 2, H * 0.84);
+    ctx.shadowBlur = 0;
+    // The LED grid: dark lines between the dots.
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let x = 0; x < W; x += 8) ctx.fillRect(x, 0, 2, H);
+    for (let y = 0; y < H; y += 8) ctx.fillRect(0, y, W, 2);
+    map.needsUpdate = true;
+  }, [surface, map, message.headline, message.detail, message.tone]);
+  return map;
+}
+
+/**
+ * The message board over the reels: how the spin went, in big lit letters on
+ * the machine itself (SRS-308.2). A win flashes and a loss pulses red once.
+ */
+function MessageBoard({ message, changedAt }: { message: BoardMessage; changedAt: React.MutableRefObject<number> }) {
+  const map = useBoardTexture(message);
+  const material = useRef<THREE.MeshStandardMaterial>(null);
+  const height = MESSAGE_BOARD.top - MESSAGE_BOARD.bottom;
+  const width = REEL_WINDOW.width + 0.05;
+  useFrame(() => {
+    if (!material.current) return;
+    const t = (performance.now() - changedAt.current) / 1000;
+    let glow = 1.1;
+    if (message.tone === 'win') glow = Math.floor(t * 6) % 2 ? 1.9 : 0.9;
+    else if (message.tone === 'lose') glow = 0.8 + 0.9 * Math.max(0, 1 - t / 0.9);
+    else if (message.tone === 'spinning') glow = 1 + 0.25 * Math.sin(t * 9);
+    material.current.emissiveIntensity = glow;
+  });
+  return (
+    <group position={[0, (MESSAGE_BOARD.bottom + MESSAGE_BOARD.top) / 2, 0]}>
+      {/* A chrome bezel round the board */}
+      <mesh position={[0, 0, 0.004]}>
+        <boxGeometry args={[width + 0.03, height + 0.03, 0.012]} />
+        <meshStandardMaterial color="#d4d4d8" metalness={0.95} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0, 0.011]}>
+        <planeGeometry args={[width, height]} />
+        <meshStandardMaterial ref={material} map={map} emissiveMap={map} emissive="#ffffff" emissiveIntensity={1.1} color="#000000" />
+      </mesh>
+    </group>
+  );
+}
+
+/** LED strips down the cabinet's front edges: warm at rest, racing gold on a win, a flash of red on a loss. */
+function EdgeLights({ tone, changedAt }: { tone: BoardMessage['tone']; changedAt: React.MutableRefObject<number> }) {
+  const materials = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
+  const colour = useMemo(() => new THREE.Color(), []);
+  useFrame(() => {
+    const t = (performance.now() - changedAt.current) / 1000;
+    let intensity = 0.6;
+    colour.set('#fbbf24');
+    if (tone === 'win') intensity = Math.floor(t * 8) % 2 ? 3 : 1;
+    else if (tone === 'lose') {
+      colour.set(t < 1 ? '#ef4444' : '#fbbf24');
+      intensity = t < 1 ? 1.8 * (1 - t) + 0.6 : 0.6;
+    } else if (tone === 'spinning') intensity = 1 + 0.5 * Math.sin(t * 12);
+    materials.current.forEach((m) => {
+      if (!m) return;
+      m.emissive.copy(colour);
+      m.emissiveIntensity = intensity;
+    });
+  });
+  return (
+    <>
+      {[-1, 1].map((s, i) => (
+        <mesh key={s} position={[s * (CABINET.width / 2), CABINET.height / 2 + 0.05, 0.004]}>
+          <boxGeometry args={[0.022, CABINET.height - 0.2, 0.02]} />
+          <meshStandardMaterial
+            ref={(m) => {
+              materials.current[i] = m;
+            }}
+            color="#fde68a"
+            emissive="#fbbf24"
+            emissiveIntensity={0.6}
+            toneMapped={false}
+          />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+const COINS = 36;
+const COIN_SECONDS = 2.6;
+
+/**
+ * Coins fountaining up out of the reel window on a win, arcing over the front
+ * of the machine and falling away past the deck (skipped with reduced motion).
+ */
+function CoinBurst({ startedAt }: { startedAt: React.MutableRefObject<number> }) {
+  const coins = useRef<(THREE.Mesh | null)[]>([]);
+  const flights = useMemo(
+    () =>
+      Array.from({ length: COINS }, (_, i) => ({
+        vx: Math.sin(i * 2.4) * 0.42,
+        vy: 0.9 + ((i * 37) % 10) / 14,
+        vz: 0.12 + ((i * 53) % 10) / 40,
+        spin: 5 + (i % 5) * 2,
+        delay: (i % 9) * 0.09,
+      })),
+    [],
+  );
+  useFrame(() => {
+    const t = (performance.now() - startedAt.current) / 1000;
+    coins.current.forEach((coin, i) => {
+      if (!coin) return;
+      const f = flights[i];
+      const k = t - f.delay;
+      const y = CABINET.paylineHeight + f.vy * k - 1.4 * k * k;
+      coin.visible = k > 0 && k < COIN_SECONDS && y > 0.1;
+      if (!coin.visible) return;
+      coin.position.set(f.vx * k, y, 0.06 + f.vz * k);
+      coin.rotation.set(f.spin * k, f.spin * k * 0.6, 0);
+    });
+  });
+  return (
+    <>
+      {flights.map((_, i) => (
+        <mesh
+          key={i}
+          visible={false}
+          ref={(m) => {
+            coins.current[i] = m;
+          }}
+          castShadow
+        >
+          <cylinderGeometry args={[0.03, 0.03, 0.006, 20]} />
+          <meshStandardMaterial color="#fde047" metalness={0.7} roughness={0.3} emissive="#ca8a04" emissiveIntensity={0.9} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The paytable on its own lit stand (SRS-309.4), where the next machine along
+ * would be, turned in towards the stool.
+ */
+function PaytableStand({ bet, winningRow }: { bet: number | null; winningRow: number | null }) {
+  const map = usePaytableTexture(bet, winningRow);
+  const { x, z, turn, width, bottom, top } = PAYTABLE_STAND;
+  const height = top - bottom;
+  return (
+    <group position={[x, 0, z]} rotation={[0, turn, 0]}>
+      {/* A pedestal and post */}
+      <mesh position={[0, 0.04, -0.06]} receiveShadow castShadow>
+        <boxGeometry args={[width * 0.7, 0.08, 0.36]} />
+        <meshStandardMaterial color="#18181b" roughness={0.5} />
+      </mesh>
+      <mesh position={[0, bottom / 2, -0.06]} castShadow>
+        <cylinderGeometry args={[0.035, 0.05, bottom, 16]} />
+        <Gold />
+      </mesh>
+      {/* The lacquered case and its gold frame */}
+      <mesh position={[0, bottom + height / 2, -0.06]} castShadow receiveShadow>
+        <boxGeometry args={[width + 0.06, height + 0.06, 0.1]} />
+        <Lacquer color={DARK_LACQUER} />
+      </mesh>
+      <mesh position={[0, bottom + height / 2, -0.008]}>
+        <boxGeometry args={[width + 0.02, height + 0.02, 0.006]} />
+        <Gold />
+      </mesh>
+      <mesh position={[0, bottom + height / 2, -0.004]}>
+        <planeGeometry args={[width, height]} />
+        <meshStandardMaterial map={map} emissiveMap={map} emissive="#ffffff" emissiveIntensity={0.85} color="#000000" />
+      </mesh>
+    </group>
+  );
 }
 
 /** The topper's neon title. */
@@ -363,8 +583,10 @@ function Reel({
                 map={textures[symbol]}
                 emissiveMap={textures[symbol]}
                 emissive="#ffffff"
-                emissiveIntensity={0.28}
-                roughness={0.55}
+                // Lit evenly from behind, like a real machine's reels, so no lamp glares on one of them.
+                emissiveIntensity={0.32}
+                roughness={0.9}
+                metalness={0}
               />
             </mesh>
           </group>
@@ -488,7 +710,7 @@ function DeckButton({
           emissiveMap={face}
           emissive="#ffffff"
           emissiveIntensity={enabled ? (lit ? 0.85 : 0.3) : 0.08}
-          roughness={0.3}
+          roughness={0.75}
         />
         <meshStandardMaterial attach="material-2" color={fill} roughness={0.35} />
       </mesh>
@@ -573,15 +795,14 @@ function Bulbs({ speed }: { speed: number }) {
 function Cabinet({
   displays,
   bulbSpeed,
-  bet,
-  winningRow,
+  message,
+  changedAt,
 }: {
   displays: SlotDisplays;
   bulbSpeed: number;
-  bet: number | null;
-  winningRow: number | null;
+  message: BoardMessage;
+  changedAt: React.MutableRefObject<number>;
 }) {
-  const paytable = usePaytableTexture(bet, winningRow);
   const topper = useMemo(() => topperTexture(), []);
   const screen = useDisplayTexture(displays);
   const { width, height, depth } = CABINET;
@@ -623,7 +844,7 @@ function Cabinet({
       ))}
       <mesh position={[0, CABINET.paylineHeight, 0.002]}>
         <planeGeometry args={[WINDOW.width, WINDOW.height]} />
-        <meshPhysicalMaterial color="#ffffff" transparent opacity={0.08} roughness={0.05} clearcoat={1} depthWrite={false} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={0.035} depthWrite={false} />
       </mesh>
       {/* Payline arrows at each end of the window */}
       {[-1, 1].map((s) => (
@@ -637,11 +858,8 @@ function Cabinet({
         </mesh>
       ))}
 
-      {/* The paytable on the glass over the reels (SRS-309.4), in a gold frame */}
-      <mesh position={[0, (PAYTABLE_GLASS.bottom + PAYTABLE_GLASS.top) / 2, 0.003]}>
-        <planeGeometry args={[width - 0.08, PAYTABLE_GLASS.top - PAYTABLE_GLASS.bottom]} />
-        <meshStandardMaterial map={paytable} emissiveMap={paytable} emissive="#ffffff" emissiveIntensity={0.7} />
-      </mesh>
+      {/* How the spin went, on the machine itself (SRS-308.2) */}
+      <MessageBoard message={message} changedAt={changedAt} />
 
       {/* Credits, bet and win */}
       <mesh position={[0, DISPLAY_Y, 0.002]}>
@@ -649,13 +867,8 @@ function Cabinet({
         <meshStandardMaterial map={screen} emissiveMap={screen} emissive="#ffffff" emissiveIntensity={0.9} />
       </mesh>
 
-      {/* Gold trim down the front edges */}
-      {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * (width / 2), height / 2, 0]} castShadow>
-          <cylinderGeometry args={[0.014, 0.014, height, 12]} />
-          <Gold />
-        </mesh>
-      ))}
+      {/* LED strips down the front edges */}
+      <EdgeLights tone={message.tone} changedAt={changedAt} />
 
       {/* The topper: neon title in a gold box, ringed by bulbs */}
       <mesh position={[0, height + 0.17, back + 0.04]} castShadow>
@@ -688,8 +901,8 @@ function CameraRig({ pose }: { pose: CameraPose }) {
     camera.updateProjectionMatrix();
     const halfAcross = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * aspect);
     const distance = Math.hypot(...pose.position.map((v, i) => v - pose.target[i]));
-    // Wide enough for the cabinet and the lever on its right.
-    return Math.max(1, (CABINET.width / 2 + 0.24) / Math.tan(halfAcross) / distance);
+    // Wide enough for the cabinet and the lever on its right (the view's aimed a little left of the machine).
+    return Math.max(1, (CABINET.width / 2 + 0.24 + Math.abs(pose.target[0])) / Math.tan(halfAcross) / distance);
   }, [aspect, camera, pose]);
   useFrame(() => {
     const { position, target } = pose;
@@ -752,6 +965,7 @@ export default function SlotMachine3D({
   canChooseBet,
   displays,
   spinning,
+  outcome,
 }: {
   /** The symbols to show on the payline: the server's, once a spin is committed. */
   reels: SlotSymbolName[];
@@ -761,8 +975,10 @@ export default function SlotMachine3D({
   onStopped: () => void;
   /** The reels (0-2) that form the win, passed once they've stopped (SRS-308.1). */
   winning?: readonly number[];
-  /** The paytable row the win came from, lit on the glass (SRS-308.2), or null. */
+  /** The paytable row the win came from, lit on the paytable stand (SRS-308.2), or null. */
   winningRow?: number | null;
+  /** How the spin went, for the message board, the lights and the coins. */
+  outcome: MachineOutcome;
   betAmounts: number[];
   bet: number | null;
   onBet: (amount: number) => void;
@@ -807,6 +1023,14 @@ export default function SlotMachine3D({
 
   const won = winning.length > 0;
   const bulbSpeed = spinning ? 9 : won ? 12 : 3;
+  const message = boardMessage(outcome);
+  // When the board last changed, for its flashing, the edge lights and the coins.
+  const changedAt = useRef(0);
+  const coinsAt = useRef(-Infinity);
+  useEffect(() => {
+    changedAt.current = performance.now();
+    if (message.tone === 'win' && !prefersReducedMotion()) coinsAt.current = performance.now();
+  }, [message.tone, message.headline]);
 
   return (
     <div className="relative h-full w-full">
@@ -823,10 +1047,10 @@ export default function SlotMachine3D({
         <ambientLight intensity={0.3} color="#ffe7c2" />
         <hemisphereLight args={['#ffe0b0', '#1a1020', 0.3]} />
         <spotLight
-          position={[0.3, 3.6, 2.2]}
-          angle={0.55}
-          penumbra={0.65}
-          intensity={20}
+          position={[-0.6, 3.8, 1.6]}
+          angle={0.6}
+          penumbra={0.75}
+          intensity={13}
           distance={10}
           decay={2}
           color="#ffe2b8"
@@ -834,13 +1058,12 @@ export default function SlotMachine3D({
           shadow-mapSize={[2048, 2048]}
           shadow-bias={-0.0004}
         />
-        {/* A lamp inside the cabinet, over the reels */}
-        <pointLight position={[0, CABINET.paylineHeight + 0.1, -0.05]} intensity={0.6} distance={0.8} color="#fff7e0" />
         <ReelDriver spins={spins} rotation={rotation} />
         <Room />
-        <NeighbourMachine side={-1} color="#3b0764" textures={textures} />
+        <PaytableStand bet={bet} winningRow={winningRow} />
         <NeighbourMachine side={1} color="#064e3b" textures={textures} />
-        <Cabinet displays={displays} bulbSpeed={bulbSpeed} bet={bet} winningRow={winningRow} />
+        <Cabinet displays={displays} bulbSpeed={bulbSpeed} message={message} changedAt={changedAt} />
+        <CoinBurst startedAt={coinsAt} />
         {[0, 1, 2].map((i) => (
           <Reel key={i} index={i} rotation={rotation} textures={textures} />
         ))}

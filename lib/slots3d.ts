@@ -8,7 +8,7 @@
 // way a real reel turns.
 
 import { REEL_CYCLES, REEL_STOP_MS } from './slotReels';
-import type { SlotSymbolName } from './slots';
+import { PAYTABLE, type SlotSymbolName } from './slots';
 
 const TAU = Math.PI * 2;
 
@@ -106,7 +106,7 @@ export function reelRotationAt(from: number, to: number, elapsedMs: number, spin
  */
 export const CABINET = {
   width: 0.86,
-  height: 1.95,
+  height: 1.8,
   depth: 0.62,
   paylineHeight: 1.16,
   reelRadius: 0.25,
@@ -185,17 +185,73 @@ export interface CameraPose {
 }
 
 /**
- * From the stool, a step back: the whole machine, from the button deck to the
- * paytable on its glass, with the lever beside it, between the page's top bar
- * and its controls strip.
+ * From the stool, a step back: the whole machine, from the button deck to its
+ * topper, with the lever beside it and the paytable stand to its left,
+ * between the page's top bar and its controls strip.
  */
 export const STOOL_VIEW: CameraPose = {
-  position: [0, 1.6, 2.9],
-  target: [0, 1.34, 0],
+  position: [-0.12, 1.5, 2.75],
+  target: [-0.12, 1.3, 0],
 };
 
-/** The paytable printed on the glass above the reels (SRS-309.4): its bottom and top edges. */
-export const PAYTABLE_GLASS = {
-  bottom: CABINET.paylineHeight + faceHeight() * 1.25 + 0.05,
-  top: CABINET.height - 0.03,
+/** The LED message board over the reels, where the machine says how the spin went: its bottom and top edges. */
+export const MESSAGE_BOARD = {
+  bottom: CABINET.paylineHeight + REEL_WINDOW.height / 2 + 0.05,
+  top: CABINET.height - 0.04,
 };
+
+/**
+ * The paytable (SRS-309.4) on its own lit stand to the left of the machine,
+ * where another machine in the row would be, turned in towards the stool so it
+ * reads from there and leaves the machine's glass clear for the reels and the
+ * message board.
+ */
+export const PAYTABLE_STAND = {
+  x: -1.08,
+  z: 0.18,
+  /** How far it's turned (about y) to face the player. */
+  turn: 0.34,
+  width: 0.82,
+  bottom: 0.72,
+  top: 1.86,
+};
+
+/** How a spin went, as the page knows it. */
+export type MachineOutcome =
+  | { kind: 'idle' }
+  | { kind: 'spinning' }
+  | { kind: 'win'; payout: number; multiplier: number; row: number | null }
+  | { kind: 'lose' };
+
+export interface BoardMessage {
+  /** The big line. */
+  headline: string;
+  /** The line under it. */
+  detail: string;
+  tone: 'idle' | 'spinning' | 'win' | 'lose';
+}
+
+/**
+ * What the message board over the reels says (SRS-308.2): the amount won and
+ * the paytable row that paid, or that the spin didn't win, or that the reels
+ * are turning.
+ */
+export function boardMessage(outcome: MachineOutcome): BoardMessage {
+  switch (outcome.kind) {
+    case 'spinning':
+      return { headline: 'GOOD LUCK', detail: 'REELS SPINNING…', tone: 'spinning' };
+    case 'lose':
+      return { headline: 'NO WIN', detail: 'TRY AGAIN', tone: 'lose' };
+    case 'win': {
+      const row = outcome.row === null ? null : PAYTABLE[outcome.row];
+      const symbols = row ? row.reels.map((sym) => (sym === null ? 'ANY' : sym.toUpperCase())).join(' · ') : '';
+      return {
+        headline: `WIN ${outcome.payout.toLocaleString('en-US')}!`,
+        detail: `${symbols}${symbols ? '  ' : ''}×${outcome.multiplier}`,
+        tone: 'win',
+      };
+    }
+    default:
+      return { headline: 'PULL TO PLAY', detail: 'LINE UP 3 OF A KIND', tone: 'idle' };
+  }
+}

@@ -2498,13 +2498,15 @@ Traces to: UR-219
 
 ***User story:** As a slot machine player, I want to choose my bet amount before spinning, so that I can control how much of my currency I risk each round.*
 
-**SRS-306.1, CL, Choose bet amount before spin.** Before a spin begins, the system shall allow the player to select a bet of 5, 10, 25, 50, or 100 coins, and shall select 5 coins when the slot machine page loads.
+**SRS-306.1, CL, Choose bet amount before spin.** Before a spin begins, the system shall allow the player to enter any whole number of coins of at least 1 as the bet, shall offer 5, 10, 25, 50 and 100 coins as quick picks, and shall select 5 coins when the slot machine page loads.
 
 *Traces to: UR-306*
 
-**SRS-306.2, CL, Reject invalid bet amount.** The system shall reject any spin request whose bet is not one of the amounts in SRS-306.1.
+**SRS-306.2, CL, Reject invalid bet amount.** The system shall reject any spin request whose bet is not a whole number of at least 1 coin.
 
 *Traces to: UR-306*
+
+*Revised on 2026-12-08: the bet is no longer limited to 5, 10, 25, 50 or 100 coins. SRS-306.1 now allows any whole-number bet of at least 1 coin, up to the balance (SRS-306.3), with those five amounts as quick picks, and SRS-306.2 rejects only a bet that is not a whole number of at least 1.*
 
 **SRS-306.3, CL, Insufficient balance for a spin.** The system shall disable the Spin control while the selected bet exceeds the player's current balance, shall reject any spin request whose bet exceeds the player's current balance, and shall display a message stating the reason.
 

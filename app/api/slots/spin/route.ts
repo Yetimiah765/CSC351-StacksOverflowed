@@ -1,7 +1,9 @@
 import { randomInt } from 'crypto';
 import { getSupabaseClient } from '../../../../lib/supabase';
 import { getPlayerIdForToken } from '../../../../lib/auth';
-import { REEL_ROLLS, winningReels, type SlotSymbolName } from '../../../../lib/slots';
+import { REEL_ROLLS, isValidSlotBet, winningReels, type SlotSymbolName } from '../../../../lib/slots';
+
+const INVALID_BET = 'A bet must be a whole number of at least 1 coin.';
 
 function getToken(request: Request): string | null {
   const auth = request.headers.get('Authorization');
@@ -35,12 +37,14 @@ export async function POST(request: Request) {
   const playerId = await getPlayerIdForToken(supabase, token);
   if (playerId === null) return Response.json({ error: 'Invalid or expired session.' }, { status: 401 });
 
-  // SRS-306.2: the database checks the amount is one of the allowed bets.
+  // SRS-306.2: any whole number of coins of at least 1. The database checks it
+  // again, and that it isn't more than the balance (SRS-306.3).
   const body = await request.json().catch(() => null);
   const bet = body?.bet;
   if (typeof bet !== 'number' || !Number.isInteger(bet)) {
     return Response.json({ error: 'Choose a bet before spinning.' }, { status: 400 });
   }
+  if (!isValidSlotBet(bet)) return Response.json({ error: INVALID_BET }, { status: 400 });
 
   const { data, error } = await supabase.rpc('fn_spin_slots', {
     p_player_id: playerId,
@@ -72,7 +76,7 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     case 'invalid_bet':
-      return Response.json({ error: 'That bet amount is not allowed.' }, { status: 400 });
+      return Response.json({ error: INVALID_BET }, { status: 400 });
     case 'insufficient_balance':
       return Response.json(
         { error: "You don't have enough coins for that bet.", balance: result.balance },

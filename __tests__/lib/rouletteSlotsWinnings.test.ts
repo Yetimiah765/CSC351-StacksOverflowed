@@ -97,10 +97,11 @@ describe('Roulette and slots keep their winnings in their own rows (SRS-118.1)',
   it('is the same in the migration as in schema.sql, and only the server may call either function', () => {
     const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     const migration = read(join(MIGRATIONS, '2026-12-01_roulette_slots_results.sql'));
-    // fn_spin_slots changed again on 2026-12-08 (any whole-number bet, SRS-306.1),
-    // so schema.sql matches that migration's version of it, which keeps the stats.
+    // Both functions changed again on 2026-12-08 (slots: any whole-number bet,
+    // SRS-306.1; roulette: no 500-coin limit, SRS-301.6 removed), so schema.sql
+    // matches those migrations' versions of them, which keep the stats.
     const latest = {
-      fn_spin_roulette: migration,
+      fn_spin_roulette: read(join(MIGRATIONS, '2026-12-08_roulette_bet_up_to_balance.sql')),
       fn_spin_slots: read(join(MIGRATIONS, '2026-12-08_slots_any_bet.sql')),
     };
     const schema = read(join(__dirname, '../../supabase/schema.sql'));

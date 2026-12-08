@@ -233,6 +233,15 @@ export default function SlotsPage() {
               onStopped={handleStopped}
               winning={litReels}
               winningRow={litRow}
+              outcome={
+                spinning
+                  ? { kind: 'spinning' }
+                  : outcome === null
+                    ? { kind: 'idle' }
+                    : outcome.payout > 0
+                      ? { kind: 'win', payout: outcome.payout, multiplier: outcome.multiplier, row: litRow }
+                      : { kind: 'lose' }
+              }
               betAmounts={betAmounts}
               bet={bet}
               onBet={setBet}
@@ -278,7 +287,8 @@ export default function SlotsPage() {
             {/* One low strip, so the machine's button deck shows above it */}
             <section className="pointer-events-auto mx-auto flex w-full max-w-5xl flex-col items-center gap-2 rounded-2xl bg-slate-950/70 px-4 py-2 backdrop-blur-sm">
               <div className="flex w-full flex-wrap items-center justify-center gap-x-5 gap-y-2">
-                <div aria-live="polite" className="min-w-[14rem] flex-1 text-center text-base font-black lg:text-left">
+                {/* The machine's own message board shows how the spin went; this reads it out */}
+                <div aria-live="polite" className="sr-only">
                   {outcomeText}
                 </div>
                 {loadError ? (

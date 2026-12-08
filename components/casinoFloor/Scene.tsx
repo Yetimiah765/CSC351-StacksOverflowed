@@ -77,6 +77,8 @@ import Lobby, { LOBBY_HALF_WIDTH, LOBBY_HEIGHT, LOBBY_NORTH_Z, LOBBY_SOUTH_Z, ty
 import RoomReflections, { QualityContext } from './RoomReflections';
 import { carpetTexture, floorShadowTexture, neonTexture, wallTexture } from './textures';
 import { SHADOW_HEIGHT, SHADOW_STRENGTH, floorShadowPatches, type ShadowPatch } from '../../lib/floorShadows';
+import { LAMP_HEIGHT, SPOT_ANGLE, lampColor } from '../../lib/lightBeams';
+import LightBeams from './LightBeams';
 
 // The home page's casino floor in 3D (CasinoFloor.tsx is the page around
 // it): a third-person walk around the room, the camera following behind the
@@ -189,6 +191,8 @@ interface Props {
   /** How sloshed the view is (maxed out on drinks), 0 to 1; with `sloshGentle` (reduced motion) it holds still. */
   slosh?: number;
   sloshGentle?: boolean;
+  /** The device asks for reduced motion: the dust in the light beams holds still (SRS-107.17). */
+  reducedMotion?: boolean;
 }
 
 // ---------- the player and the camera ----------
@@ -1829,7 +1833,6 @@ function Rug({ object }: { object: FloorObject }) {
   );
 }
 
-/** A spotlight hanging over a game. */
 /**
  * SRS-107.16: soft shadows on the floor under each game (its table or
  * machine, chairs and dealer) and under the pillars and plants, as the light
@@ -1875,7 +1878,8 @@ function ShadowPatches({ patches, map }: { patches: ShadowPatch[]; map: THREE.Te
   );
 }
 
-function Spot({ x, z, color = '#ffe8c2', intensity = 45 }: { x: number; z: number; color?: string; intensity?: number }) {
+/** A spotlight hanging over a game (from its lamp, SRS-107.17), the bar or the shop. */
+function Spot({ x, z, color, intensity = 45 }: { x: number; z: number; color: string; intensity?: number }) {
   const light = useRef<THREE.SpotLight>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
   useEffect(() => {
@@ -1885,7 +1889,7 @@ function Spot({ x, z, color = '#ffe8c2', intensity = 45 }: { x: number; z: numbe
   return (
     <>
       <primitive object={target} />
-      <spotLight ref={light} position={[x, WALL_HEIGHT - 0.2, z]} angle={0.62} penumbra={0.7} intensity={intensity} distance={12} decay={2} color={color} />
+      <spotLight ref={light} position={[x, LAMP_HEIGHT, z]} angle={SPOT_ANGLE} penumbra={0.7} intensity={intensity} distance={12} decay={2} color={color} />
     </>
   );
 }
@@ -1956,6 +1960,7 @@ function Floor({
   onDrinkDone,
   slosh = 0,
   sloshGentle = false,
+  reducedMotion = false,
 }: Props) {
   const sloshAmount = useRef(slosh);
   sloshAmount.current = slosh;
@@ -2191,6 +2196,8 @@ function Floor({
       <Room lobbyState={lobby} doorsOutlined={(nearDoors === 'floor' && Boolean(canLeave) && !leaving) || (nearDoors === 'lobby' && guest && !checkingIn)} onDoorsClick={handleDoorsClick} />
       {/* SRS-107.16: soft shadows under the games, pillars and plants. */}
       <FloorShadows />
+      {/* SRS-107.17: a lamp over each game, its light a soft beam with dust drifting in it (outside the click group, so it can't catch a click). */}
+      <LightBeams reducedMotion={reducedMotion} />
       {/* Always there, so walking out shows it without new shaders to build:
           it's hidden (its lights at zero) except while a guest is in it or the player walks in or out. */}
       <Lobby
@@ -2217,7 +2224,7 @@ function Floor({
               <Spot
                 x={object.kind === 'bar' ? x + 0.6 : object.kind === 'shop' ? x - 0.6 : x}
                 z={z}
-                color={object.kind === 'bar' || object.kind === 'shop' ? '#ffc27a' : object.kind === 'slots' ? '#ffd1e8' : '#ffe8c2'}
+                color={lampColor(object.kind)}
                 intensity={object.kind === 'bar' || object.kind === 'shop' ? 32 : 45}
               />
             </group>

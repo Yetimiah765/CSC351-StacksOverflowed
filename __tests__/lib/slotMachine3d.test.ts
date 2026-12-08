@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { REEL_STOP_MS } from '../../lib/slotReels';
-import { SYMBOL_WEIGHTS, type SlotSymbolName } from '../../lib/slots';
+import { PAYTABLE, SYMBOL_WEIGHTS, type SlotSymbolName } from '../../lib/slots';
 import {
   CABINET,
   DECK,
   FACE_ANGLE,
   LEVER,
-  PAYTABLE_GLASS,
+  MESSAGE_BOARD,
+  PAYTABLE_STAND,
   REEL_FACES,
   REEL_OVERSHOOT,
   REEL_SPINS,
@@ -22,6 +23,7 @@ import {
   reelRotationAt,
   reelSymbol,
   reelX,
+  boardMessage,
   symbolAt,
   type CameraPose,
 } from '../../lib/slots3d';
@@ -177,16 +179,39 @@ describe('the machine and the camera (SRS-307.8)', () => {
     return point.getWorldPosition(new THREE.Vector3());
   }
 
-  it('shows the whole reel window, the paytable glass and the displays from the stool', () => {
+  it('shows the whole reel window, the message board and the displays from the stool', () => {
     const halfW = REEL_WINDOW.width / 2;
     for (const [x, y] of [
       [-halfW, CABINET.paylineHeight - REEL_WINDOW.height / 2 - 0.1],
       [halfW, CABINET.paylineHeight - REEL_WINDOW.height / 2 - 0.1],
-      [-halfW, PAYTABLE_GLASS.top],
-      [halfW, PAYTABLE_GLASS.top],
+      [-halfW, MESSAGE_BOARD.top],
+      [halfW, MESSAGE_BOARD.top],
     ]) {
       expect(clearOfOverlays(onScreen(STOOL_VIEW, [x, y, 0]))).toBe(true);
     }
+  });
+
+  it('shows the whole paytable stand beside the machine, turned towards the stool (SRS-309.4)', () => {
+    const stand = new THREE.Group();
+    stand.position.set(PAYTABLE_STAND.x, 0, PAYTABLE_STAND.z);
+    stand.rotation.y = PAYTABLE_STAND.turn;
+    stand.updateMatrixWorld(true);
+    const corner = (x: number, y: number) => new THREE.Vector3(x, y, 0).applyMatrix4(stand.matrixWorld);
+    const w = PAYTABLE_STAND.width / 2;
+    for (const [x, y] of [
+      [-w, PAYTABLE_STAND.bottom],
+      [w, PAYTABLE_STAND.bottom],
+      [-w, PAYTABLE_STAND.top],
+      [w, PAYTABLE_STAND.top],
+    ]) {
+      expect(clearOfOverlays(onScreen(STOOL_VIEW, corner(x, y)))).toBe(true);
+    }
+    // Its face points towards the stool, not off across the room.
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(stand.quaternion);
+    const toStool = new THREE.Vector3(...STOOL_VIEW.position).sub(corner(0, 1.3)).normalize();
+    expect(facing.dot(toStool)).toBeGreaterThan(0.9);
+    // And it stands clear of the machine.
+    expect(corner(w, 1).x).toBeLessThan(-CABINET.width / 2);
   });
 
   it('shows every button on the deck, so each can be clicked, and the lever', () => {
@@ -217,8 +242,29 @@ describe('the machine and the camera (SRS-307.8)', () => {
     expect(reelX(0) - CABINET.reelWidth / 2).toBeGreaterThan(-REEL_WINDOW.width / 2);
     expect(reelAxisZ() + CABINET.reelRadius).toBeLessThan(0);
     expect(reelAxisZ() - CABINET.reelRadius).toBeGreaterThan(-CABINET.depth);
-    expect(PAYTABLE_GLASS.bottom).toBeGreaterThan(CABINET.paylineHeight + REEL_WINDOW.height / 2);
-    expect(PAYTABLE_GLASS.top).toBeLessThanOrEqual(CABINET.height);
+    expect(MESSAGE_BOARD.bottom).toBeGreaterThan(CABINET.paylineHeight + REEL_WINDOW.height / 2);
+    expect(MESSAGE_BOARD.top).toBeLessThanOrEqual(CABINET.height);
     expect(CABINET.paylineHeight - REEL_WINDOW.height / 2).toBeGreaterThan(DECK.y);
+  });
+});
+
+describe('the machine’s message board says how the spin went (SRS-307.8, SRS-308.2)', () => {
+  it('shows the amount won and the paytable row that paid it', () => {
+    const bells = PAYTABLE.findIndex((r) => r.label === 'Bell, Bell, Bell');
+    const message = boardMessage({ kind: 'win', payout: 1250, multiplier: 50, row: bells });
+    expect(message.tone).toBe('win');
+    expect(message.headline).toBe('WIN 1,250!');
+    expect(message.detail).toBe('BELL · BELL · BELL  ×50');
+  });
+
+  it('names "any other symbol" in the cherry row', () => {
+    const cherries = PAYTABLE.findIndex((r) => r.reels[2] === null);
+    expect(boardMessage({ kind: 'win', payout: 20, multiplier: 4, row: cherries }).detail).toBe('CHERRY · CHERRY · ANY  ×4');
+  });
+
+  it('says plainly when a spin doesn’t win, and while the reels turn', () => {
+    expect(boardMessage({ kind: 'lose' })).toEqual({ headline: 'NO WIN', detail: 'TRY AGAIN', tone: 'lose' });
+    expect(boardMessage({ kind: 'spinning' }).tone).toBe('spinning');
+    expect(boardMessage({ kind: 'idle' }).tone).toBe('idle');
   });
 });

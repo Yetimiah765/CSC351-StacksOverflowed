@@ -101,7 +101,7 @@ describe('Roulette and slots keep their winnings in their own rows (SRS-118.1)',
     // SRS-306.1; roulette: no 500-coin limit, SRS-301.6 removed), so schema.sql
     // matches those migrations' versions of them, which keep the stats.
     const latest = {
-      fn_spin_roulette: read(join(MIGRATIONS, '2026-12-08_roulette_bet_up_to_balance.sql')),
+      fn_spin_roulette: read(join(MIGRATIONS, '2026-12-08_roulette_custom_chip.sql')),
       fn_spin_slots: read(join(MIGRATIONS, '2026-12-08_slots_any_bet.sql')),
     };
     const schema = read(join(__dirname, '../../supabase/schema.sql'));

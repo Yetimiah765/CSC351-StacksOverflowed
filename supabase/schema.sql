@@ -3275,9 +3275,8 @@ CREATE TABLE roulette_bets (
         CHECK (bet_type IN ('Number', 'Red', 'Black', 'Odd', 'Even', 'Low', 'High',
                             'Dozen1', 'Dozen2', 'Dozen3', 'Column1', 'Column2', 'Column3')),
 
-    -- SRS-301.5: every bet is a sum of 5/10/25/50/100 chips.
-    CONSTRAINT chk_roulette_bets_chip_amount
-        CHECK (amount % 5 = 0),
+    -- SRS-301.5: any whole number of coins (amount > 0 above). Bets were
+    -- multiples of 5 until 2026-12-08, when the custom chip was added.
 
     -- Only a specific-number bet names a number.
     CONSTRAINT chk_roulette_bets_number
@@ -3292,8 +3291,9 @@ CREATE TABLE roulette_bets (
 --     sent while the first is still running is rejected as 'busy' instead
 --     of queuing up behind it.
 --   * SRS-301.10: only Active accounts may spin.
---   * SRS-302.4, SRS-301.5, SRS-301.7: at least one bet, chip-sized
---     amounts, and no more than the balance in total (the 500-coin limit,
+--   * SRS-302.4, SRS-301.5, SRS-301.7: at least one bet, each a whole
+--     number of coins (any amount, with the custom chip, since 2026-12-08),
+--     and no more than the balance in total (the 500-coin limit,
 --     SRS-301.6, was removed on 2026-12-08).
 --   * SRS-301.3, SRS-301.4, SRS-304.1: payouts, with every outside bet
 --     losing on 0.
@@ -3361,7 +3361,7 @@ BEGIN
            OR v_type NOT IN ('Number', 'Red', 'Black', 'Odd', 'Even', 'Low', 'High',
                              'Dozen1', 'Dozen2', 'Dozen3', 'Column1', 'Column2', 'Column3')
            OR v_value <= 0
-           OR v_value % 5 <> 0 THEN
+           OR v_value % 1 <> 0 THEN
             RETURN jsonb_build_object('status', 'invalid_bets');
         END IF;
         v_staked := v_staked + v_value;

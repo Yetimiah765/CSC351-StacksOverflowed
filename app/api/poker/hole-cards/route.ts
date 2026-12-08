@@ -2,6 +2,7 @@ import { getSupabaseClient } from '../../../../lib/supabase';
 import { getPlayerIdForToken } from '../../../../lib/auth';
 import { getPokerServerSecret, openHoleCards } from '../../../../lib/pokerSecure';
 import type { PokerHoleCardsRequest } from '../../../../lib/pokerRealtime';
+import { serverNotConfigured } from '../../../../lib/serverError';
 
 function getToken(request: Request): string | null {
   const auth = request.headers.get('Authorization');
@@ -15,10 +16,10 @@ function getToken(request: Request): string | null {
 // in the broadcast and in the poker server's memory.
 export async function POST(request: Request) {
   const secret = getPokerServerSecret();
-  if (!secret) return Response.json({ error: 'POKER_SERVER_SECRET is not configured.' }, { status: 500 });
+  if (!secret) return serverNotConfigured('poker hole cards', 'POKER_SERVER_SECRET');
 
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('poker hole cards', 'Supabase credentials');
 
   const token = getToken(request);
   if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 });

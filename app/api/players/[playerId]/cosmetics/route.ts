@@ -1,6 +1,6 @@
 import { getSupabaseClient } from '../../../../../lib/supabase';
 import type { CosmeticCategory } from '../../../../../lib/cosmetics';
-import { serverError } from '../../../../../lib/serverError';
+import { serverError, serverNotConfigured } from '../../../../../lib/serverError';
 import { requirePlayerId } from '../../../../../lib/auth';
 
 // The art keys of the cosmetics a player has equipped (UR-120), so the poker
@@ -27,7 +27,7 @@ const KEY_BY_CATEGORY: Record<CosmeticCategory, keyof EquippedArt> = {
 
 export async function GET(request: Request, { params }: { params: { playerId: string } }) {
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('public cosmetics', 'Supabase credentials');
 
   const { errorResponse } = await requirePlayerId(request, supabase);
   if (errorResponse) return errorResponse;

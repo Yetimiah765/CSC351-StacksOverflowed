@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
 import { getPlayerIdForToken } from '../../../../lib/auth';
 import { takeRemovalNotices } from '../../../../lib/pokerPersistence';
+import { serverNotConfigured } from '../../../../lib/serverError';
 
 function getToken(request: Request): string | null {
   const auth = request.headers.get('Authorization');
@@ -13,7 +14,7 @@ function getToken(request: Request): string | null {
 // they're marked delivered as they're returned. POST, since it changes them.
 export async function POST(request: Request) {
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('poker notices', 'Supabase credentials');
 
   const token = getToken(request);
   if (!token) return Response.json({ error: 'You must be signed in.' }, { status: 401 });

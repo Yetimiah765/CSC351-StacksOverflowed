@@ -6,6 +6,7 @@ import { getPokerServerSecret, signRelayedAction } from '../../../../lib/pokerSe
 import { POKER_EVENT_ACTION, pokerTableChannelName, type PokerActionRequest } from '../../../../lib/pokerRealtime';
 import type { BettingMove } from '../../../../lib/pokerTable';
 import { isEmoteId } from '../../../../lib/emotes';
+import { serverNotConfigured } from '../../../../lib/serverError';
 
 function getToken(request: Request): string | null {
   const auth = request.headers.get('Authorization');
@@ -25,10 +26,10 @@ const isOptionalNumber = (value: unknown) => value === undefined || typeof value
 // requestId; a 202 here only means the action was handed on.
 export async function POST(request: Request) {
   const secret = getPokerServerSecret();
-  if (!secret) return Response.json({ error: 'POKER_SERVER_SECRET is not configured.' }, { status: 500 });
+  if (!secret) return serverNotConfigured('poker action', 'POKER_SERVER_SECRET');
 
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('poker action', 'Supabase credentials');
 
   const token = getToken(request);
   if (!token) return Response.json({ error: 'You must be signed in to play.' }, { status: 401 });

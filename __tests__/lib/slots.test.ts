@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SLOT_BET, PAYTABLE, REEL_ROLLS, initialSlotBet, payoutMultiplier, slotPayout, symbolForRoll } from '../../lib/slots';
+import {
+  DEFAULT_SLOT_BET,
+  MAX_SLOT_BET,
+  MIN_SLOT_BET,
+  PAYTABLE,
+  REEL_ROLLS,
+  initialSlotBet,
+  isValidSlotBet,
+  payoutMultiplier,
+  slotBetProblem,
+  slotPayout,
+  symbolForRoll,
+} from '../../lib/slots';
 
 describe('initialSlotBet', () => {
   it('selects 5 coins when the page loads (SRS-306.1)', () => {
@@ -14,6 +26,34 @@ describe('initialSlotBet', () => {
 
   it('selects nothing when there are no bets', () => {
     expect(initialSlotBet([])).toBeNull();
+  });
+});
+
+describe('any bet amount (SRS-306.1, SRS-306.2)', () => {
+  it('accepts any whole number of coins of at least 1', () => {
+    for (const bet of [MIN_SLOT_BET, 1, 7, 99, 333, 12_345, MAX_SLOT_BET]) expect(isValidSlotBet(bet)).toBe(true);
+  });
+
+  it('refuses anything else', () => {
+    for (const bet of [0, -1, 2.5, NaN, Infinity, MAX_SLOT_BET + 1, '5', null, undefined]) {
+      expect(isValidSlotBet(bet)).toBe(false);
+    }
+  });
+
+  it('says what is wrong with a typed bet, or nothing when it can be spun', () => {
+    expect(slotBetProblem('7', 1000)).toBeNull();
+    expect(slotBetProblem(' 250 ', 1000)).toBeNull();
+    expect(slotBetProblem('1000', 1000)).toBeNull(); // all in
+    expect(slotBetProblem('', 1000)).toBe('Enter a bet.');
+    expect(slotBetProblem('0', 1000)).toBe('The smallest bet is 1 coin.');
+    expect(slotBetProblem('2.5', 1000)).toBe('Bets are whole numbers of coins.');
+    expect(slotBetProblem('-3', 1000)).toBe('Bets are whole numbers of coins.');
+    expect(slotBetProblem('99999999999', null)).toBe('That bet is too large.');
+  });
+
+  it('refuses a bet over the balance (SRS-306.3), but not while the balance is unknown', () => {
+    expect(slotBetProblem('1001', 1000)).toBe("You don't have enough coins for that bet.");
+    expect(slotBetProblem('1001', null)).toBeNull();
   });
 });
 

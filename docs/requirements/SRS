@@ -2349,9 +2349,11 @@ Traces to: UR-219
 
 *Traces to: UR-301, UR-304*
 
-**SRS-301.5, CL, Chip denominations.** The system shall offer chips worth 5, 10, 25, 50, and 100 coins, and placing a chip on a betting spot shall add that chip's value to the pending bet on that spot.
+**SRS-301.5, CL, Chip denominations.** The system shall offer chips worth 5, 10, 25, 50, and 100 coins and a custom chip whose value the player types, any whole number of coins of at least 1, and placing a chip on a betting spot shall add that chip's value to the pending bet on that spot.
 
 *Traces to: UR-301*
+
+*Revised on 2026-12-08: bets are no longer limited to multiples of 5 coins. A custom chip lets the player bet any whole number of coins of at least 1 on a spot, up to the balance (SRS-301.7), as on the slot machine (SRS-306.1).*
 
 **SRS-301.6, CL, Maximum total bet per spin.** *Removed on 2026-12-08: a spin's bets are no longer limited to 500 coins in total. The only limit is the player's current balance (SRS-301.7), as for the slot machine (SRS-306.3). The number is not reused.*
 

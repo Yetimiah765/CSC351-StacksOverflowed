@@ -2353,7 +2353,7 @@ Traces to: UR-219
 
 *Traces to: UR-301*
 
-**SRS-301.6, CL, Maximum total bet per spin.** The system shall reject any chip placement that would raise the total of all pending bets above 500 coins.
+**SRS-301.6, CL, Maximum total bet per spin.** *Removed on 2026-12-08: a spin's bets are no longer limited to 500 coins in total. The only limit is the player's current balance (SRS-301.7), as for the slot machine (SRS-306.3). The number is not reused.*
 
 *Traces to: UR-301*
 
@@ -2381,7 +2381,7 @@ Traces to: UR-219
 
 *Traces to: UR-302*
 
-**SRS-302.2, CL, Atomic spin transaction.** When the player selects Spin, the system shall, as one transaction and before the client displays any part of the result: validate the submitted bets against SRS-301.3, SRS-301.5, SRS-301.6, and the player's current balance; deduct the total of the bets from the player's balance; generate the winning number per SRS-302.1; settle every bet per SRS-304.1; and record the spin per SRS-304.3. If any part of the transaction fails, none of these changes shall be committed.
+**SRS-302.2, CL, Atomic spin transaction.** When the player selects Spin, the system shall, as one transaction and before the client displays any part of the result: validate the submitted bets against SRS-301.3, SRS-301.5, and the player's current balance (SRS-301.7); deduct the total of the bets from the player's balance; generate the winning number per SRS-302.1; settle every bet per SRS-304.1; and record the spin per SRS-304.3. If any part of the transaction fails, none of these changes shall be committed.
 
 *Traces to: UR-302, UR-304*
 
@@ -2471,7 +2471,7 @@ Traces to: UR-219
 
 *Traces to: UR-305*
 
-**SRS-305.4, CL, Let it ride.** The system shall provide a "Let it ride" control beside Spin, enabled and disabled under the same conditions as Spin (SRS-302.4). Selecting it shall start a spin exactly as Spin does and shall make every bet in that spin, at its full amount, a riding bet. After each spin's result is displayed, whether that spin was started with Spin or Let it ride, the system shall keep every riding bet on the table at its riding amount as a pending bet, until the player removes it with Undo or clears it per SRS-305.1; chips added to the table and spun with Spin shall leave the table per SRS-305.3, even when added to a riding bet. The system shall mark riding bets on the table so the player can tell them apart. Riding bets are pending, so they shall not be deducted until a spin (SRS-301.8), and each spin shall be validated per SRS-301.6 and SRS-301.7 like any other.
+**SRS-305.4, CL, Let it ride.** The system shall provide a "Let it ride" control beside Spin, enabled and disabled under the same conditions as Spin (SRS-302.4). Selecting it shall start a spin exactly as Spin does and shall make every bet in that spin, at its full amount, a riding bet. After each spin's result is displayed, whether that spin was started with Spin or Let it ride, the system shall keep every riding bet on the table at its riding amount as a pending bet, until the player removes it with Undo or clears it per SRS-305.1; chips added to the table and spun with Spin shall leave the table per SRS-305.3, even when added to a riding bet. The system shall mark riding bets on the table so the player can tell them apart. Riding bets are pending, so they shall not be deducted until a spin (SRS-301.8), and each spin shall be validated per SRS-301.7 like any other.
 
 *Traces to: UR-305*
 

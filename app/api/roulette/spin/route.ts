@@ -81,6 +81,8 @@ export async function POST(request: Request) {
       );
     case 'invalid_bets':
       return Response.json({ error: 'One or more bets are not valid.' }, { status: 400 });
+    // Only a database without migration 2026-12-08_roulette_bet_up_to_balance.sql
+    // still says this; since then the balance is the only limit (SRS-301.7).
     case 'over_limit':
       return Response.json({ error: 'The most you can bet on one spin is 500 coins.' }, { status: 400 });
     case 'insufficient_balance':

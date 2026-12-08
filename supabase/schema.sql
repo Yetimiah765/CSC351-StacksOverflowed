@@ -3292,8 +3292,9 @@ CREATE TABLE roulette_bets (
 --     sent while the first is still running is rejected as 'busy' instead
 --     of queuing up behind it.
 --   * SRS-301.10: only Active accounts may spin.
---   * SRS-302.4, SRS-301.5, SRS-301.6: at least one bet, chip-sized
---     amounts, at most 500 coins in total, and no more than the balance.
+--   * SRS-302.4, SRS-301.5, SRS-301.7: at least one bet, chip-sized
+--     amounts, and no more than the balance in total (the 500-coin limit,
+--     SRS-301.6, was removed on 2026-12-08).
 --   * SRS-301.3, SRS-301.4, SRS-304.1: payouts, with every outside bet
 --     losing on 0.
 -- The API picks the winning number with a cryptographically secure random
@@ -3375,10 +3376,6 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
-
-    IF v_staked > 500 THEN
-        RETURN jsonb_build_object('status', 'over_limit');
-    END IF;
 
     IF v_staked > v_balance THEN
         RETURN jsonb_build_object('status', 'insufficient_balance', 'balance', v_balance);

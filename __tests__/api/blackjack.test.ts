@@ -196,6 +196,7 @@ import { GET } from '../../app/api/blackjack/route';
 import { POST as deal } from '../../app/api/blackjack/deal/route';
 import { POST as act } from '../../app/api/blackjack/action/route';
 import { GET as history } from '../../app/api/blackjack/history/route';
+import { POST as suggest } from '../../app/api/blackjack/suggest/route';
 import { clearBusy, finishBusy, startBusy, type RoundState } from '../../app/api/blackjack/hands';
 
 function resetTable(table: ReturnType<typeof makeTableMock>) {
@@ -991,5 +992,152 @@ describe('Profile money won and lost (SRS-117, SRS-118)', () => {
 
     expect(response.status).toBe(200);
     expect(tables.players.update).toHaveBeenCalledWith({ balance: 1050 });
+  });
+});
+
+describe('POST /api/blackjack/suggest: the AI assistant (SRS-1001 - SRS-1004)', () => {
+  const ask = (body: unknown = { handId: 4, step: 0 }) => suggest(req('/suggest', body));
+
+  it('takes 10% of the hand’s bet and returns the suggested move (SRS-1001.1)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(950);
+
+    const response = await ask();
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 945 });
+    expect(body).toMatchObject({ fee: 5, balance: 945, handId: 4 });
+    expect(body.suggestion).toMatchObject({ move: 'hit', label: 'Hit' });
+    // SRS-1003.1: with the reason for it.
+    expect(body.suggestion.reason).toBe(
+      "Hard 16 against the dealer's 10: the dealer will likely reach 17 or more, so 16 usually loses. Hit."
+    );
+    // The hidden cards stay hidden.
+    expect(JSON.stringify(body)).not.toContain('6c');
+    expect(JSON.stringify(body)).not.toContain('5s');
+  });
+
+  it('rounds the fee up to whole coins (SRS-1001.1)', async () => {
+    signedIn();
+    handsTable.rows.push(handRow({ round_state: { ...roundOf(['Ts', '6h'], ['Kd', '6c'], ['5s']), bet: 25 } }));
+    hasBalance(975);
+
+    const body = await (await ask()).json();
+
+    expect(body.fee).toBe(3);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 972 });
+  });
+
+  it('refuses with an error, taking nothing, when the balance is below the fee (SRS-1001.2)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(4);
+
+    const response = await ask();
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('You need 5 coins for a suggestion.');
+    expect(tables.players.update).not.toHaveBeenCalled();
+  });
+
+  it('takes the whole balance when it exactly covers the fee (SRS-1001.2)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(5);
+
+    const response = await ask();
+
+    expect(response.status).toBe(200);
+    expect(tables.players.update).toHaveBeenCalledWith({ balance: 0 });
+  });
+
+  it('suggests Double only when the coins left after the fee cover another bet', async () => {
+    signedIn();
+    handInPlay(['5s', '6h'], ['9d', '6c'], ['5c']);
+    hasBalance(100);
+
+    expect((await (await ask()).json()).suggestion.move).toBe('double');
+
+    signedIn();
+    hasBalance(50);
+
+    expect((await (await ask()).json()).suggestion.move).toBe('hit');
+  });
+
+  it('only answers for the round in play, at the step it was asked on (SRS-1002.1)', async () => {
+    signedIn();
+    expect((await ask()).status).toBe(404);
+
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    // Asked on a view from before the latest move.
+    expect((await ask({ handId: 4, step: 1 })).status).toBe(409);
+    signedIn();
+    // Asked about another round.
+    expect((await ask({ handId: 5, step: 0 })).status).toBe(409);
+    expect(tables.players.update).not.toHaveBeenCalled();
+  });
+
+  it('answers with the step it was asked on, so the page can tell when it’s stale (SRS-1002.1)', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    hasBalance(950);
+
+    expect(await (await ask()).json()).toMatchObject({ handId: 4, step: 0 });
+  });
+
+  it('turns a suggestion away while a move is still being played', async () => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s']);
+    startBusy(1);
+
+    expect((await ask()).status).toBe(409);
+    expect(tables.players.update).not.toHaveBeenCalled();
+    finishBusy(1);
+  });
+
+  it('leaves the round as it was, so any legal move can follow (SRS-1004.1)', async () => {
+    signedIn();
+    handInPlay(['5s', '6h'], ['9d', '6c'], ['Ts', '2c']);
+    hasBalance(1000);
+    const before = JSON.stringify(stored());
+
+    const advice = (await (await ask()).json()).suggestion;
+    expect(advice.move).toBe('double');
+    expect(JSON.stringify(stored())).toBe(before);
+
+    // The player ignores the advice and stands instead.
+    signedIn();
+    hasBalance(995);
+    const response = await act(req('/action', { handId: 4, move: 'stand', step: 0 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    // Played as a Stand: no Double, and the dealer draws the 10 and busts.
+    expect(body.hand.hands[0]).toMatchObject({ cards: ['5s', '6h'], doubled: false, result: 'Win' });
+    expect(body.hand.dealerCards).toEqual(['9d', '6c', 'Ts']);
+  });
+
+  it.each(['hit', 'stand', 'double'])('lets the player %s after any suggestion (SRS-1004.1)', async (move) => {
+    signedIn();
+    handInPlay(['Ts', '6h'], ['Kd', '6c'], ['5s', '9d', '2c']);
+    hasBalance(1000);
+    expect((await (await ask()).json()).suggestion.move).toBe('hit');
+
+    signedIn();
+    hasBalance(995);
+    hasBalance(945);
+
+    expect((await act(req('/action', { handId: 4, move, step: 0 }))).status).toBe(200);
+  });
+
+  it('rejects a bad body and a missing session', async () => {
+    signedIn();
+    expect((await ask({ handId: 'x' })).status).toBe(400);
+    signedIn();
+    expect((await ask({ handId: 4 })).status).toBe(400);
+    expect((await suggest(req('/suggest', { handId: 4, step: 0 }, null))).status).toBe(401);
   });
 });

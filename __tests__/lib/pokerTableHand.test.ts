@@ -772,6 +772,30 @@ describe('PokerTable leaving during a hand', () => {
     expect(table.getState()).toMatchObject({ phase: 'waiting', lastHandResult: null, dealerSeat: null, seatedCount: 0 });
   });
 
+  it('finishes a hand in progress when the players left drop below three (SRS-20.4)', () => {
+    const table = tableWith([1, 2, 3]);
+    table.startHand(pick(0)); // seat 1 (button) to act, then 2 (SB), 3 (BB)
+
+    // Seat 2 leaves mid-hand: only two players are left, fewer than a hand needs to start.
+    expect(table.leave(p(2))).toMatchObject({ ok: true, pending: true });
+    play(table, [
+      [1, 'call'],
+      [3, 'check'],
+    ]);
+    expect(table.getState()).toMatchObject({ phase: 'in-hand', street: 'flop' });
+
+    // The two of them play the hand out to a showdown all the same.
+    for (let street = 0; street < 3; street++) {
+      play(table, [
+        [3, 'check'],
+        [1, 'check'],
+      ]);
+    }
+    expect(table.getState().lastHandResult).toMatchObject({ reason: 'showdown' });
+    expect(table.getState().lastHandResult?.board).toHaveLength(5);
+    expect(table.drainRemovals()).toEqual([expect.objectContaining({ playerId: p(2), reason: 'left' })]);
+  });
+
   it('folds a player who asked to leave when action reaches them, and removes them after the hand (SRS-21.2/21.3)', () => {
     const table = tableWith([1, 2, 3, 4]);
     table.startHand(pick(0)); // seat 4 to act, then 1, 2 (SB), 3 (BB)

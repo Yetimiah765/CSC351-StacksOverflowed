@@ -1,14 +1,16 @@
 import { getSupabaseClient } from '../../../../../lib/supabase';
 import type { CosmeticCategory } from '../../../../../lib/cosmetics';
 import { serverError } from '../../../../../lib/serverError';
+import { requirePlayerId } from '../../../../../lib/auth';
 
 // The art keys of the cosmetics a player has equipped (UR-120), so the poker
 // table can show each seated player's card backs, chips and profile outline.
-// Public for the same reason as ./avatar: anyone viewing the table sees
-// them. A category with nothing equipped comes back as null.
+// Like ./avatar, anyone at the table sees them, but only logged-in players:
+// no live session is a 401 before anything is read. A category with nothing
+// equipped comes back as null.
 //
-// Never reads the request, so like ./avatar it must opt out of Next's
-// static caching, or a newly equipped cosmetic would never show.
+// Like ./avatar it opts out of Next's static caching, or a newly equipped
+// cosmetic would never show.
 export const dynamic = 'force-dynamic';
 
 export interface EquippedArt {
@@ -23,14 +25,17 @@ const KEY_BY_CATEGORY: Record<CosmeticCategory, keyof EquippedArt> = {
   'Profile Outline': 'outline',
 };
 
-export async function GET(_request: Request, { params }: { params: { playerId: string } }) {
+export async function GET(request: Request, { params }: { params: { playerId: string } }) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+
+  const { errorResponse } = await requirePlayerId(request, supabase);
+  if (errorResponse) return errorResponse;
+
   const playerId = Number(params.playerId);
   if (!Number.isInteger(playerId)) {
     return Response.json({ error: 'Invalid player id.' }, { status: 400 });
   }
-
-  const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
 
   const { data, error } = await supabase
     .from('player_equipped_cosmetics')

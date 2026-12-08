@@ -5,8 +5,9 @@ import { initialSlotBet } from '../../../../lib/slots';
 // build time and serve it forever.
 export const dynamic = 'force-dynamic';
 
-// SRS-306.1: the bets a player may choose before a spin, smallest first, and
-// the one to select when the page loads. The list isn't private, so no session
+// SRS-306.1: the quick-pick bets the page offers, smallest first, and the one
+// to select when the page loads. A player may also type any other whole number
+// of at least 1 coin. The list isn't private, so no session
 // is needed to read it.
 export async function GET() {
   const supabase = getSupabaseClient();

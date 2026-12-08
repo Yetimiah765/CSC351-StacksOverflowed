@@ -2502,13 +2502,15 @@ Traces to: UR-219
 
 ***User story:** As a slot machine player, I want to choose my bet amount before spinning, so that I can control how much of my currency I risk each round.*
 
-**SRS-306.1, CL, Choose bet amount before spin.** Before a spin begins, the system shall allow the player to select a bet of 5, 10, 25, 50, or 100 coins, and shall select 5 coins when the slot machine page loads.
+**SRS-306.1, CL, Choose bet amount before spin.** Before a spin begins, the system shall allow the player to enter any whole number of coins of at least 1 as the bet, shall offer 5, 10, 25, 50 and 100 coins as quick picks, and shall select 5 coins when the slot machine page loads.
 
 *Traces to: UR-306*
 
-**SRS-306.2, CL, Reject invalid bet amount.** The system shall reject any spin request whose bet is not one of the amounts in SRS-306.1.
+**SRS-306.2, CL, Reject invalid bet amount.** The system shall reject any spin request whose bet is not a whole number of at least 1 coin.
 
 *Traces to: UR-306*
+
+*Revised on 2026-12-08: the bet is no longer limited to 5, 10, 25, 50 or 100 coins. SRS-306.1 now allows any whole-number bet of at least 1 coin, up to the balance (SRS-306.3), with those five amounts as quick picks, and SRS-306.2 rejects only a bet that is not a whole number of at least 1.*
 
 **SRS-306.3, CL, Insufficient balance for a spin.** The system shall disable the Spin control while the selected bet exceeds the player's current balance, shall reject any spin request whose bet exceeds the player's current balance, and shall display a message stating the reason.
 
@@ -2553,6 +2555,10 @@ Traces to: UR-219
 **SRS-307.7, CL, Interrupted spin.** If the player refreshes the page, closes the browser tab, or loses the connection after a spin transaction has been committed but before its animation finishes, the system shall preserve the committed payout, shall not replay the animation when the player returns to the slot machine page, and shall display the player's updated balance.
 
 *Traces to: UR-307, UR-309*
+
+**SRS-307.8, CL, 3D slot machine.** The slot machine page shall show the slot machine in 3D in the casino floor's style, seen from the player's stool: its cabinet, three reels behind glass with the payline, a message board, the credit, bet and win displays, the button deck and the lever, with the paytable on a stand beside it. The reels shall turn and stop left to right on the server's symbols with the timing of SRS-307.6, the payline and winning symbols shall light up as SRS-308.1 describes, and the message board shall show the amount won and the combination that paid it, or that the spin did not win (SRS-308.2). The player shall choose the bet with the buttons on the 3D button deck and spin by pressing its Spin button or pulling the lever; the bet amounts, Spin and the paytable shall also be laid over the view for keyboard and screen reader users. Where the browser cannot draw 3D, the system shall show the 2D slot machine.
+
+*Traces to: UR-307, UR-308, UR-309*
 
 **UR-308, CL \- Highlight Winning Lines**
 

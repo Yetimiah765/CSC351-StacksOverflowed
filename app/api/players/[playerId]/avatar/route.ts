@@ -1,6 +1,6 @@
 import { getSupabaseClient } from '../../../../../lib/supabase';
 import { avatarDataUrlOrNull } from '../../../../../lib/playerDisplay';
-import { serverError } from '../../../../../lib/serverError';
+import { serverError, serverNotConfigured } from '../../../../../lib/serverError';
 import { requirePlayerId } from '../../../../../lib/auth';
 
 // A seated player's avatar is visible to anyone viewing the poker table
@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: { playerId: string } }) {
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('public avatar', 'Supabase credentials');
 
   const { errorResponse } = await requirePlayerId(request, supabase);
   if (errorResponse) return errorResponse;

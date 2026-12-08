@@ -1,7 +1,7 @@
 import { getSupabaseClient } from '../../../../lib/supabase';
 import { requirePlayerId } from '../../../../lib/auth';
 import { DEFAULT_CHARACTER_ID, isCharacterId } from '../../../../lib/characters';
-import { serverError } from '../../../../lib/serverError';
+import { serverError, serverNotConfigured } from '../../../../lib/serverError';
 
 // Which person the logged-in player walks the casino floor as (lib/characters.ts),
 // kept in player_characters. No row means Michelle.
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('character', 'Supabase credentials');
 
   const { playerId, errorResponse } = await requirePlayerId(request, supabase);
   if (errorResponse) return errorResponse;
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const supabase = getSupabaseClient();
-  if (!supabase) return Response.json({ error: 'Supabase credentials are not configured.' }, { status: 500 });
+  if (!supabase) return serverNotConfigured('character', 'Supabase credentials');
 
   const { playerId, errorResponse } = await requirePlayerId(request, supabase);
   if (errorResponse) return errorResponse;

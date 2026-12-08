@@ -55,7 +55,7 @@ describe('Roulette and slots keep their winnings in their own rows (SRS-118.1)',
   it('records nothing for a spin that is refused', async () => {
     const id = await signUp(db, 'Nope', 'nope1181');
     expect((await roulette(db, id, [{ type: 'Red', amount: 5_000 }], 1)).status).not.toBe('spun');
-    expect((await slots(db, id, 7, [0, 0, 0])).status).toBe('invalid_bet');
+    expect((await slots(db, id, 0, [0, 0, 0])).status).toBe('invalid_bet');
     expect((await slots(db, id, 100, [0, 0, 0])).status).toBe('spun');
     await db.query("UPDATE players SET balance = 0 WHERE player_id = $1", [id]);
     expect((await slots(db, id, 5, [0, 0, 0])).status).toBe('insufficient_balance');
@@ -95,12 +95,20 @@ describe('Roulette and slots keep their winnings in their own rows (SRS-118.1)',
   });
 
   it('is the same in the migration as in schema.sql, and only the server may call either function', () => {
-    const migration = readFileSync(join(MIGRATIONS, '2026-12-01_roulette_slots_results.sql'), 'utf8');
-    const schema = readFileSync(join(__dirname, '../../supabase/schema.sql'), 'utf8');
-    for (const name of ['fn_spin_roulette', 'fn_spin_slots']) {
+    const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    const migration = read(join(MIGRATIONS, '2026-12-01_roulette_slots_results.sql'));
+    // fn_spin_slots changed again on 2026-12-08 (any whole-number bet, SRS-306.1),
+    // so schema.sql matches that migration's version of it, which keeps the stats.
+    const latest = {
+      fn_spin_roulette: migration,
+      fn_spin_slots: read(join(MIGRATIONS, '2026-12-08_slots_any_bet.sql')),
+    };
+    const schema = read(join(__dirname, '../../supabase/schema.sql'));
+    for (const name of ['fn_spin_roulette', 'fn_spin_slots'] as const) {
       const body = (sql: string) => sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`), sql.indexOf('\n$$;', sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`)));
-      expect(body(migration), name).toBe(body(schema));
+      expect(body(latest[name]), name).toBe(body(schema));
       expect(body(migration), name).toContain('INSERT INTO player_game_stats');
+      expect(body(latest[name]), name).toContain('INSERT INTO player_game_stats');
     }
     expect(migration).toContain('REVOKE EXECUTE ON FUNCTION fn_spin_roulette(INTEGER, JSONB, INTEGER) FROM PUBLIC;');
     expect(migration).toContain('REVOKE EXECUTE ON FUNCTION fn_spin_slots(INTEGER, INTEGER, INTEGER[]) FROM PUBLIC;');

@@ -129,11 +129,25 @@ describe('POST /api/slots/spin', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('rejects a bet that is not one of the allowed amounts (SRS-306.2)', async () => {
+  it.each([1, 7, 333, 12_345])('spins any whole-number bet of at least 1, not only the quick picks (SRS-306.1): %d', async (bet) => {
+    rpc.mockResolvedValue({ data: { ...SPUN, bet }, error: null });
+    const res = await POST(req({ bet }));
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith('fn_spin_slots', { p_player_id: 1, p_bet: bet, p_rolls: [31, 31, 31] });
+  });
+
+  it.each([0, -5, 2_147_483_648])('rejects a bet under 1 coin or too large to store without touching the database (SRS-306.2): %d', async (bet) => {
+    const res = await POST(req({ bet }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A bet must be a whole number of at least 1 coin.' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('passes on the database refusing a bet (SRS-306.2)', async () => {
     rpc.mockResolvedValue({ data: { status: 'invalid_bet' }, error: null });
     const res = await POST(req({ bet: 7 }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'That bet amount is not allowed.' });
+    expect(await res.json()).toEqual({ error: 'A bet must be a whole number of at least 1 coin.' });
   });
 
   it('rejects a bet over the balance and says what the balance is (SRS-306.3)', async () => {

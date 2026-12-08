@@ -8,7 +8,14 @@ import Paytable from '../../components/slots/Paytable';
 import SlotReels from '../../components/slots/SlotReels';
 import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { canDraw3d } from '../../lib/checkIn';
-import { initialSlotBet, winningRow, type SlotSymbolName } from '../../lib/slots';
+import {
+  DEFAULT_SLOT_BET,
+  initialSlotBet,
+  isValidSlotBet,
+  slotBetProblem,
+  winningRow,
+  type SlotSymbolName,
+} from '../../lib/slots';
 import { forgetRefusedLogin, getPlayerToken } from '../../lib/playerToken';
 
 // SRS-307.8: the 3D machine, only fetched (with three.js) where it's drawn.
@@ -39,9 +46,10 @@ const CHIP_STYLE: Record<number, string> = {
 export default function SlotsPage() {
   const router = useRouter();
   const [balance, setBalance] = useState<number | null>(null);
+  // SRS-306.1: the quick-pick amounts, and the bet as the player typed it (any
+  // whole number of coins of at least 1; empty until the quick picks load).
   const [betAmounts, setBetAmounts] = useState<number[]>([]);
-  const [bet, setBet] = useState<number | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [betText, setBetText] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [reels, setReels] = useState<SlotSymbolName[]>(IDLE_REELS);
   const [reelsFrom, setReelsFrom] = useState<SlotSymbolName[]>(IDLE_REELS);
@@ -83,26 +91,31 @@ export default function SlotsPage() {
       })
       .catch(() => {});
 
-    // SRS-306.1: the bets come from the database, with 5 coins selected.
+    // SRS-306.1: the quick picks come from the database, with 5 coins selected.
+    // They're only shortcuts, so without them the player can still type a bet.
     fetch('/api/slots/bet-amounts')
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok || !Array.isArray(data?.betAmounts)) throw new Error();
-        if (data.betAmounts.length === 0) {
-          setLoadError('No bet amounts are set up yet, so the slot machine is closed.');
-          return;
-        }
         setBetAmounts(data.betAmounts);
-        setBet(data.defaultBet ?? initialSlotBet(data.betAmounts));
+        setBetText(String(data.defaultBet ?? initialSlotBet(data.betAmounts) ?? DEFAULT_SLOT_BET));
       })
-      .catch(() => setLoadError("Couldn't load the bet amounts. Please refresh the page."));
+      .catch(() => setBetText(String(DEFAULT_SLOT_BET)));
   }, [router]);
 
-  // SRS-306.3: the selected bet must fit in the balance.
-  const tooLittle = bet !== null && balance !== null && bet > balance;
+  // SRS-306.2/306.3: what's wrong with the typed bet, if anything (nothing
+  // said while the quick picks are still loading), and the bet itself once
+  // it's a whole number of at least 1. A bet over the balance is still shown
+  // on the machine but can't be spun.
+  const betLoaded = betText !== '' || betAmounts.length > 0;
+  const betProblem = betLoaded ? slotBetProblem(betText, balance) : null;
+  const typed = /^\d+$/.test(betText.trim()) ? Number(betText.trim()) : null;
+  const bet = typed !== null && isValidSlotBet(typed) ? typed : null;
+  const canBet = betLoaded && betProblem === null && bet !== null;
+  const chooseBet = (amount: number) => setBetText(String(amount));
 
   async function spin() {
-    if (spinning || bet === null || tooLittle || !token) return; // SRS-307.4
+    if (spinning || !canBet || !token) return; // SRS-307.4
     setSpinning(true);
     setMessage(null);
     setOutcome(null);
@@ -166,9 +179,43 @@ export default function SlotsPage() {
     <span className="text-rose-100/70">Line up three of a kind on the payline.</span>
   );
 
-  // SRS-306.1: choose the bet before spinning. Smaller over the 3D machine, so the strip stays low.
+  // SRS-306.1: type any bet, or pick one of the quick picks. Smaller over the
+  // 3D machine, so the strip stays low. Locked while the reels spin (SRS-306.4).
+  const betInput = (compact = false) => (
+    <div className="flex items-center gap-2">
+      <label htmlFor="slot-bet" className={`font-bold uppercase text-amber-200/80 ${compact ? 'text-xs tracking-[0.2em]' : 'text-sm tracking-[0.25em]'}`}>
+        Bet
+      </label>
+      <input
+        id="slot-bet"
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={betText}
+        disabled={spinning}
+        aria-invalid={betProblem !== null}
+        aria-describedby={betProblem ? 'slot-bet-problem' : undefined}
+        onChange={(e) => setBetText(e.target.value.replace(/[^\d]/g, ''))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') spin();
+        }}
+        className={`rounded-lg border-2 bg-black text-right font-mono font-bold tabular-nums text-amber-300 outline-none focus:border-amber-300 disabled:opacity-60 ${
+          betProblem ? 'border-red-400' : 'border-zinc-600'
+        } ${compact ? 'h-10 w-28 px-2 text-lg' : 'h-12 w-36 px-3 text-xl'}`}
+      />
+      <button
+        type="button"
+        onClick={() => balance !== null && balance > 0 && chooseBet(balance)}
+        disabled={spinning || balance === null || balance < 1}
+        className={`rounded-full border border-amber-300/60 font-bold uppercase text-amber-200 hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-40 ${compact ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'}`}
+      >
+        Max
+      </button>
+    </div>
+  );
+
   const betChips = (compact = false) => (
-    <div role="radiogroup" aria-label="Bet amount" className={`flex flex-wrap justify-center ${compact ? 'gap-2' : 'gap-2 sm:gap-3'}`}>
+    <div role="radiogroup" aria-label="Quick bets" className={`flex flex-wrap justify-center ${compact ? 'gap-2' : 'gap-2 sm:gap-3'}`}>
       {betAmounts.map((amount) => {
         const selected = bet === amount;
         return (
@@ -177,7 +224,7 @@ export default function SlotsPage() {
             type="button"
             role="radio"
             aria-checked={selected}
-            onClick={() => setBet(amount)}
+            onClick={() => chooseBet(amount)}
             disabled={spinning}
             className={`flex items-center justify-center rounded-full border-dashed border-white/80 font-black shadow-[0_4px_0_rgba(0,0,0,0.6)] transition ${
               compact ? 'h-11 w-11 border-[3px] text-sm' : 'h-14 w-14 border-4 text-base sm:h-16 sm:w-16 sm:text-lg'
@@ -196,7 +243,7 @@ export default function SlotsPage() {
     <button
       type="button"
       onClick={spin}
-      disabled={spinning || bet === null || tooLittle}
+      disabled={spinning || !canBet}
       className={`w-full max-w-xs rounded-full border-b-[6px] border-red-900 bg-gradient-to-b from-red-400 via-red-600 to-red-700 ${compact ? 'px-6 py-2 text-xl' : 'px-8 py-3 text-2xl'} font-black uppercase tracking-[0.3em] text-white shadow-[0_0_24px_rgba(239,68,68,0.55)] transition hover:brightness-110 active:translate-y-1 active:border-b-2 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:from-zinc-500 disabled:via-zinc-600 disabled:to-zinc-700 disabled:text-zinc-200 disabled:shadow-none`}
     >
       {spinning ? 'Spinning…' : 'Spin'}
@@ -205,9 +252,9 @@ export default function SlotsPage() {
 
   const notices = (
     <>
-      {tooLittle && !spinning && (
-        <p className="text-center text-sm text-red-300">
-          You need at least {bet} coins to spin this bet. Choose a smaller bet.
+      {betProblem && !spinning && (
+        <p id="slot-bet-problem" className="text-center text-sm text-red-300">
+          {betProblem}
         </p>
       )}
       {message && (
@@ -244,14 +291,14 @@ export default function SlotsPage() {
               }
               betAmounts={betAmounts}
               bet={bet}
-              onBet={setBet}
+              onBet={chooseBet}
               onSpin={spin}
-              canSpin={!spinning && bet !== null && !tooLittle && loadError === null}
+              canSpin={!spinning && canBet}
               canChooseBet={!spinning}
               spinning={spinning}
               displays={{
                 credits: balance === null ? '…' : balance.toLocaleString(),
-                bet: bet === null ? '…' : String(bet),
+                bet: bet === null ? '—' : bet.toLocaleString(),
                 win: won ? outcome!.payout.toLocaleString() : '0',
                 won,
               }}
@@ -270,7 +317,7 @@ export default function SlotsPage() {
               </span>
               <span>
                 <span className="text-slate-400">Bet </span>
-                <span className="font-bold text-yellow-300">{bet ?? '—'}</span>
+                <span className="font-bold text-yellow-300">{bet === null ? '—' : bet.toLocaleString()}</span>
               </span>
             </div>
           </div>
@@ -291,16 +338,9 @@ export default function SlotsPage() {
                 <div aria-live="polite" className="sr-only">
                   {outcomeText}
                 </div>
-                {loadError ? (
-                  <p role="alert" className="text-center text-sm text-red-300">
-                    {loadError}
-                  </p>
-                ) : (
-                  <>
-                    {betChips(true)}
-                    <div className="w-44">{spinButton(true)}</div>
-                  </>
-                )}
+                {betInput(true)}
+                {betChips(true)}
+                <div className="w-44">{spinButton(true)}</div>
                 <button
                   type="button"
                   aria-expanded={showPaytable}
@@ -361,7 +401,7 @@ export default function SlotsPage() {
               {/* Displays: credits (the balance), the bet, and the last win. */}
               <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
                 <Led label="Credits" value={balance === null ? '…' : balance.toLocaleString()} />
-                <Led label="Bet" value={bet === null ? '…' : String(bet)} />
+                <Led label="Bet" value={bet === null ? '—' : bet.toLocaleString()} />
                 <Led label="Win" value={won ? outcome!.payout.toLocaleString() : '0'} tone={won ? 'win' : 'idle'} />
               </div>
 
@@ -374,23 +414,18 @@ export default function SlotsPage() {
           {/* The button deck, tilted towards the player like a real machine's. */}
           <div className="relative mx-3 -mt-1 rounded-b-[1.5rem] border-x-4 border-b-4 border-amber-600 bg-gradient-to-b from-zinc-800 to-zinc-950 px-4 pb-5 pt-4 shadow-[0_18px_30px_rgba(0,0,0,0.6)]">
             {/* SRS-306.1: choose the bet before spinning. */}
-            {loadError ? (
-              <p role="alert" className="text-center text-sm text-red-300">
-                {loadError}
-              </p>
-            ) : (
-              <>
-                <p className="mb-2 text-center text-[0.65rem] font-bold uppercase tracking-[0.3em] text-amber-200/80">
-                  Choose your bet
-                </p>
-                {betChips()}
+            <p className="mb-2 text-center text-[0.65rem] font-bold uppercase tracking-[0.3em] text-amber-200/80">
+              Choose your bet
+            </p>
+            <div className="flex flex-col items-center gap-3">
+              {betInput()}
+              {betChips()}
+            </div>
 
-                <div className="mt-4 flex flex-col items-center gap-2">
-                  {spinButton()}
-                  {notices}
-                </div>
-              </>
-            )}
+            <div className="mt-4 flex flex-col items-center gap-2">
+              {spinButton()}
+              {notices}
+            </div>
 
             {/* The coin tray; a win drops coins into it. */}
             <div className="relative mx-auto mt-5 h-12 w-3/4 overflow-hidden rounded-b-2xl rounded-t-md border-2 border-zinc-600 bg-gradient-to-b from-black to-zinc-900 shadow-[inset_0_6px_12px_rgba(0,0,0,0.9)]">
@@ -413,7 +448,7 @@ export default function SlotsPage() {
               type="button"
               tabIndex={-1}
               onClick={spin}
-              disabled={spinning || bet === null || tooLittle || loadError !== null}
+              disabled={spinning || !canBet}
               key={spinId}
               className={`absolute bottom-12 left-1 h-44 w-4 origin-bottom disabled:cursor-not-allowed ${spinId > 0 ? 'slots-lever-pull' : ''}`}
             >

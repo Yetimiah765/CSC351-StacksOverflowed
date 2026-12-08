@@ -151,7 +151,7 @@ function usePaytableTexture(bet: number | null, winningRow: number | null) {
     ctx.shadowBlur = 0;
     ctx.font = 'bold 26px Arial';
     ctx.fillStyle = 'rgba(253,230,138,0.7)';
-    ctx.fillText(bet === null ? 'Read along the payline' : `At your bet of ${bet}`, W / 2, 132);
+    ctx.fillText(bet === null ? 'Read along the payline' : `At your bet of ${bet.toLocaleString()}`, W / 2, 132, W - 80);
     const top = 170;
     const rowH = (H - top - 30) / PAYTABLE.length;
     PAYTABLE.forEach((row, i) => {
@@ -182,11 +182,12 @@ function usePaytableTexture(bet: number | null, winningRow: number | null) {
       ctx.textAlign = 'right';
       ctx.font = '900 50px Arial';
       ctx.fillStyle = lit ? '#fef08a' : '#fcd34d';
-      ctx.fillText(`${row.multiplier}×`, W - 50, y - (bet === null ? 0 : 16));
+      ctx.fillText(`${row.multiplier}×`, W - 50, y - (bet === null ? 0 : 16), W - 420);
       if (bet !== null) {
         ctx.font = 'bold 28px "Courier New", monospace';
         ctx.fillStyle = lit ? '#ffffff' : '#fde68a';
-        ctx.fillText(`${(bet * row.multiplier).toLocaleString()} coins`, W - 50, y + 26);
+        // A big bet's payout is squeezed to fit beside the symbols.
+        ctx.fillText(`${(bet * row.multiplier).toLocaleString()} coins`, W - 50, y + 26, W - 420);
       }
       ctx.textAlign = 'center';
     });
@@ -474,7 +475,7 @@ function useDisplayTexture(displays: SlotDisplays) {
       ctx.shadowColor = lit ? '#34d399' : '#f59e0b';
       ctx.shadowBlur = 14;
       ctx.fillStyle = lit ? '#6ee7b7' : '#fcd34d';
-      ctx.fillText(value, x + 162, 80);
+      ctx.fillText(value, x + 162, 80, 300); // squeezed to fit a long number
       ctx.shadowBlur = 0;
     });
     map.needsUpdate = true;

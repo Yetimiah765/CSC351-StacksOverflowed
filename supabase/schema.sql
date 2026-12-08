@@ -3475,13 +3475,15 @@ $$;
 -- Table: slot_bet_amounts
 -- Reviewed by: CL (Cris Luperon)
 -- Supports: SRS-306.1
--- Purpose: Lists the bet amounts a player may choose from before spinning the slot machine.
+-- Purpose: Lists the quick-pick bets the slot machine page offers. Since
+-- 2026-12-08 a player may bet any whole number of coins of at least 1 (up to
+-- their balance), so these are only suggestions and spins don't refer to them.
 CREATE TABLE slot_bet_amounts (
     bet_amount      INTEGER      PRIMARY KEY
                     CHECK (bet_amount > 0)
 );
 
--- SRS-306.1: the five bets a player may choose before a spin.
+-- SRS-306.1: the five quick-pick bets.
 INSERT INTO slot_bet_amounts (bet_amount)
 VALUES (5), (10), (25), (50), (100);
 
@@ -3494,7 +3496,7 @@ CREATE TABLE slot_spins (
     player_id       INTEGER      NOT NULL
                     REFERENCES players(player_id) ON DELETE CASCADE,
     bet_amount      INTEGER      NOT NULL
-                    REFERENCES slot_bet_amounts(bet_amount),
+                    CONSTRAINT chk_slot_spins_bet_amount CHECK (bet_amount >= 1),
     reel_1          VARCHAR(10)  NOT NULL,
     reel_2          VARCHAR(10)  NOT NULL,
     reel_3          VARCHAR(10)  NOT NULL,
@@ -3534,8 +3536,8 @@ CREATE POLICY "Players can read their own slot spins"
 --   * SRS-307.4: the player's row is locked with NOWAIT, so a second spin
 --     sent while the first is still running is rejected as 'busy'.
 --   * SRS-306.5: only Active accounts may spin.
---   * SRS-306.2, SRS-306.3: the bet must be one of slot_bet_amounts and no
---     more than the balance.
+--   * SRS-306.2, SRS-306.3: the bet must be a whole number of at least 1
+--     coin and no more than the balance.
 --   * SRS-307.1: each roll (0-31) maps to a symbol with the SRS's odds out
 --     of 32: Cherry 10, Lemon 8, Orange 6, Bell 4, Bar 3, Seven 1.
 --   * SRS-309.1 - SRS-309.3: at most one paytable row pays, as a multiple of
@@ -3592,7 +3594,7 @@ BEGIN
         RETURN jsonb_build_object('status', 'not_active');
     END IF;
 
-    IF p_bet IS NULL OR NOT EXISTS (SELECT 1 FROM slot_bet_amounts WHERE bet_amount = p_bet) THEN
+    IF p_bet IS NULL OR p_bet < 1 THEN
         RETURN jsonb_build_object('status', 'invalid_bet');
     END IF;
 

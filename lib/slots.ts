@@ -5,6 +5,33 @@
 // SRS-306.1: the bet selected when the page loads.
 export const DEFAULT_SLOT_BET = 5;
 
+// SRS-306.1/306.2 (revised 2026-12-08): a bet is any whole number of coins of
+// at least MIN_SLOT_BET, up to the balance (SRS-306.3). The database stores it
+// as an INTEGER, so MAX_SLOT_BET is the most one spin can stake.
+export const MIN_SLOT_BET = 1;
+export const MAX_SLOT_BET = 2_147_483_647;
+
+/** Whether `bet` may be sent with a spin (SRS-306.2): a whole number from MIN_SLOT_BET to MAX_SLOT_BET. */
+export function isValidSlotBet(bet: unknown): bet is number {
+  return typeof bet === 'number' && Number.isInteger(bet) && bet >= MIN_SLOT_BET && bet <= MAX_SLOT_BET;
+}
+
+/**
+ * What's wrong with the bet the player typed, or null if it can be spun:
+ * blank, not a whole number, under 1, too large, or more than the balance
+ * (SRS-306.3; `balance` is null while it isn't known yet).
+ */
+export function slotBetProblem(text: string, balance: number | null): string | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return 'Enter a bet.';
+  if (!/^\d+$/.test(trimmed)) return 'Bets are whole numbers of coins.';
+  const bet = Number(trimmed);
+  if (bet < MIN_SLOT_BET) return `The smallest bet is ${MIN_SLOT_BET} coin.`;
+  if (bet > MAX_SLOT_BET) return 'That bet is too large.';
+  if (balance !== null && bet > balance) return "You don't have enough coins for that bet.";
+  return null;
+}
+
 /** The bet to select on page load: 5 coins, or the smallest amount if 5 isn't offered. */
 export function initialSlotBet(betAmounts: number[]): number | null {
   if (betAmounts.includes(DEFAULT_SLOT_BET)) return DEFAULT_SLOT_BET;

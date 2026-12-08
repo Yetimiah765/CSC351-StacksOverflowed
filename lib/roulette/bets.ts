@@ -1,7 +1,8 @@
 // Roulette rules from the SRS, shared by the roulette page and (later) the
 // spin API: the single-zero wheel, pocket colors, bet types and payouts
-// (SRS-301.3, SRS-301.4), chip values (SRS-301.5), and the per-spin limit
-// (SRS-301.6). Pure and DB-free.
+// (SRS-301.3, SRS-301.4) and chip values (SRS-301.5). There's no per-spin
+// limit beyond the player's balance (SRS-301.7; SRS-301.6's 500-coin limit was
+// removed on 2026-12-08). Pure and DB-free.
 
 export type OutsideBetType =
   | 'Red'
@@ -22,7 +23,6 @@ export type BetSpot = { type: 'Number'; number: number } | { type: OutsideBetTyp
 export type PocketColor = 'green' | 'red' | 'black';
 
 export const CHIP_VALUES = [5, 10, 25, 50, 100] as const;
-export const MAX_TOTAL_BET = 500;
 
 // Pocket order around a European wheel, clockwise from 0.
 export const WHEEL_ORDER = [

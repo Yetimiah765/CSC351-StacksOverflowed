@@ -10,7 +10,6 @@ import { notifyBalanceChanged } from '../../lib/balanceEvents';
 import { spinButtonLabel, spinOutcome } from '../../lib/roulette/result';
 import {
   CHIP_VALUES,
-  MAX_TOTAL_BET,
   betsAfterSpin,
   removeChip,
   pocketColor,
@@ -157,10 +156,7 @@ export default function RoulettePage() {
 
   function placeChip(spot: BetSpot) {
     if (spinning) return; // SRS-301.2
-    if (totalBet + selectedChip > MAX_TOTAL_BET) {
-      setMessage(`The most you can bet on one spin is ${MAX_TOTAL_BET} coins.`); // SRS-301.6
-      return;
-    }
+    // The balance is the only limit on a spin's bets (SRS-301.6's 500-coin limit was removed on 2026-12-08).
     if (balance !== null && totalBet + selectedChip > balance) {
       setMessage("You don't have enough coins for that bet."); // SRS-301.7
       return;
@@ -285,7 +281,7 @@ export default function RoulettePage() {
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Roulette</h1>
-        <p className="text-sm text-emerald-200/70">European wheel · single zero · bets up to {MAX_TOTAL_BET} coins a spin</p>
+        <p className="text-sm text-emerald-200/70">European wheel · single zero · bet up to your balance</p>
       </div>
       <div className="flex gap-3 text-sm">
         <Stat label="Available" value={available === null ? '—' : available.toLocaleString()} />

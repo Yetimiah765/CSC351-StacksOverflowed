@@ -2550,6 +2550,10 @@ Traces to: UR-219
 
 *Traces to: UR-307, UR-309*
 
+**SRS-307.8, CL, 3D slot machine.** The slot machine page shall show the slot machine in 3D in the casino floor's style, seen from the player's stool: its cabinet, three reels behind glass with the payline, a message board, the credit, bet and win displays, the button deck and the lever, with the paytable on a stand beside it. The reels shall turn and stop left to right on the server's symbols with the timing of SRS-307.6, the payline and winning symbols shall light up as SRS-308.1 describes, and the message board shall show the amount won and the combination that paid it, or that the spin did not win (SRS-308.2). The player shall choose the bet with the buttons on the 3D button deck and spin by pressing its Spin button or pulling the lever; the bet amounts, Spin and the paytable shall also be laid over the view for keyboard and screen reader users. Where the browser cannot draw 3D, the system shall show the 2D slot machine.
+
+*Traces to: UR-307, UR-308, UR-309*
+
 **UR-308, CL \- Highlight Winning Lines**
 
 ***User story:** As a slot machine player, I want the game to highlight any winning lines after a spin, so that I can easily understand why I won or lost.*
